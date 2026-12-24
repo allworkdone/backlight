@@ -1,6 +1,6 @@
 # Backlight: design
 
-Working name "Backlight". Status: draft, awaiting approval.
+Working name "Backlight". Status: reviewed, awaiting approval.
 Labels: **[user]** = the user decided it. **[proposed]** = our call, open to correction.
 
 ## Intent
@@ -18,12 +18,14 @@ follows the screen without a browser, a port name, a baud rate or a config file.
 - [user] Interface follows Apple's Human Interface Guidelines.
 - [proposed] In-app guided setup; menu bar control: on/off, screen sync or fixed
   colour, brightness, start at login.
+- [proposed] Films with black bars still light the strip: sampling moves inside
+  the bars.
 - [proposed] Reconnects by itself after replug, socket change, sleep and wake.
 
 ## Non-goals (version 1) [proposed]
 
 Effects, music mode, phone/network control, other LED protocols, multiple
-strips, Windows, HDR tone mapping, black-bar detection, App Store release.
+strips, Windows, HDR tone mapping, App Store release.
 
 ## Anti-goals
 
@@ -91,6 +93,15 @@ Interface technology [proposed; replaces the earlier Tauri suggestion]:
 - Capture: chosen display, 25 fps, about 320 px wide, sRGB, cursor hidden.
 - ScreenCaptureKit may send nothing while the screen is static; the engine
   repeats the last output every second.
+- Layout model: LED total, the LED index at each of the four corners, and the
+  last used index. The strip may start mid-edge: LEDs before the first corner
+  belong to the edge that ends there, and are placed using the LED spacing of
+  the complete edges. LEDs after the last used index stay black. For this kit:
+  corners 0, 21, 57, 78; last used 113; total 150.
+- Black bars: detect uniform near-black bands at top/bottom and left/right
+  (starting threshold 5%, as in the working Hyperion config). A change must hold
+  for about 2 seconds before regions move, so dark scenes do not cause jumps; a
+  fully black frame never changes them.
 - Colour: mean per LED region, then smoothing, gamma, brightness, byte order.
 - Settings: one Codable value in UserDefaults. Display stored by its UUID.
 
@@ -125,8 +136,10 @@ One fixed-size window, one task per step, Back and Continue.
    order.
 3. **Line up the lights.** Pick the display if more than one. Starts from the
    known layout above. For each of the four corners, move one lit LED until it
-   sits on that corner. This gives direction, LEDs per edge and unused LEDs. LED
-   total defaults to 150 and is editable.
+   sits on that corner. Then a fifth mark: move the light to the last LED before
+   the strip overlaps itself or ends. The corners give direction and LEDs per
+   edge; the fifth mark gives the unused LEDs. LED total defaults to 150 and is
+   editable.
 4. **Allow screen recording.** Explain why, request permission, handle the
    relaunch macOS may require and resume on this step. Finish on a live preview.
 
@@ -176,7 +189,8 @@ Without the strip:
 - Adalight frame compared byte for byte (header `Ada`, count-1 high, low,
   checksum high ^ low ^ 0x55, then 450 bytes for 150 LEDs).
 - Layout reproduces the 114 rectangles in the working config and leaves
-  36 LEDs black.
+  36 LEDs black; a strip starting mid-edge is covered too.
+- Black bars: letterboxed, pillarboxed, dark-scene and fully black frames.
 - Serial output and reconnect against a pseudo-terminal.
 - On-screen strip preview and all screens in light, dark and VoiceOver.
 
