@@ -84,9 +84,9 @@ Interface technology [proposed; replaces the earlier Tauri suggestion]:
 ## Architecture
 
     SwiftUI app                                Rust engine (static library)
-    windows, menu bar, permission,   C ABI     find port, Adalight frames,
-    display choice, ScreenCaptureKit ------->  layout, averaging, smoothing,
-    (small downscaled frames)        <-------  gamma, serial thread, reconnect
+    windows, menu bar, permission,   C ABI     Adalight frames, layout,
+    USB detection, display choice,   ------->  averaging, colour, smoothing,
+    ScreenCaptureKit (small frames)  <-------  serial thread, reopening the port
                                      status
 
 - Swift owns whatever is an Apple framework; Rust owns everything from pixels to
@@ -108,12 +108,14 @@ Interface technology [proposed; replaces the earlier Tauri suggestion]:
   (starting threshold 5%, as in the working Hyperion config). A change must hold
   for about 2 seconds before regions move, so dark scenes do not cause jumps; a
   fully black frame never changes them.
-- Colour: mean per LED region, then smoothing, gamma, brightness, byte order.
+- Colour, in Hyperion's order: mean per LED region, saturation and brightness
+  gain, gamma, calibration and brightness, then smoothing, then byte order.
 - Settings: one Codable value in UserDefaults. Display stored by its UUID.
 
 ## Finding the controller
 
-Match USB vendor/product in IOKit, never the port name. Group ports by USB
+The Swift side does this, since it needs Apple's IOKit arrival events, and hands
+the engine a port path. Match USB vendor/product in IOKit, never the port name. Group ports by USB
 device, so one controller shows once. Prefer Apple's driver port, fall back to
 WCH. Several matching controllers: setup lists them and asks which one, by
 flashing it. Remember the port kind and speed that the user confirmed.
