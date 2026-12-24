@@ -1,6 +1,7 @@
 # Backlight: design
 
-Working name "Backlight". Status: reviewed, awaiting approval.
+Working name "Backlight". Status: approved by the user on condition of adding full light-position and
+Hyperion-level settings (see "Full settings").
 Labels: **[user]** = the user decided it. **[proposed]** = our call, open to correction.
 
 ## Intent
@@ -18,6 +19,8 @@ follows the screen without a browser, a port name, a baud rate or a config file.
 - [user] Interface follows Apple's Human Interface Guidelines.
 - [proposed] In-app guided setup; menu bar control: on/off, screen sync or fixed
   colour, brightness, start at login.
+- [user] Full Hyperion-level settings, so every LED position can be adjusted for
+  better accuracy. Easy setup stays the default path; these are optional.
 - [proposed] Films with black bars still light the strip: sampling moves inside
   the bars.
 - [proposed] Reconnects by itself after replug, socket change, sleep and wake.
@@ -30,7 +33,8 @@ strips, Windows, HDR tone mapping, App Store release.
 ## Anti-goals
 
 Opening a browser. Showing serial jargon in the normal path. Any network port.
-Silently following the wrong display. Custom-drawn copies of system controls.
+Silently following the wrong display. Making anyone open the full settings to
+get a working strip. Custom-drawn copies of system controls.
 
 ## Known facts
 
@@ -93,11 +97,13 @@ Interface technology [proposed; replaces the earlier Tauri suggestion]:
 - Capture: chosen display, 25 fps, about 320 px wide, sRGB, cursor hidden.
 - ScreenCaptureKit may send nothing while the screen is static; the engine
   repeats the last output every second.
-- Layout model: LED total, the LED index at each of the four corners, and the
+- Layout model used by setup: LED total, the LED index at each of the four corners, and the
   last used index. The strip may start mid-edge: LEDs before the first corner
   belong to the edge that ends there, and are placed using the LED spacing of
   the complete edges. LEDs after the last used index stay black. For this kit:
-  corners 0, 21, 57, 78; last used 113; total 150.
+  corners 0, 21, 57, 78; last used 113; total 150. The result is a list of
+  rectangles, one per LED, then per-LED overrides are applied. The averaging code
+  only sees that final list.
 - Black bars: detect uniform near-black bands at top/bottom and left/right
   (starting threshold 5%, as in the working Hyperion config). A change must hold
   for about 2 seconds before regions move, so dark scenes do not cause jumps; a
@@ -154,8 +160,43 @@ Setup can be rerun from Settings and is discarded if cancelled.
     ---------------------------
     Settings...            Quit
 
-Settings: General (start at login, display), Lights (smoothing, saturation,
-run setup again), Advanced (port, speed, byte order).
+Settings has five panes: General (start at login, display, run setup again),
+Layout, Colour, Capture, Device.
+
+## Full settings
+
+[user] wants Hyperion's settings, to tune LED positions. [proposed] That means
+every Hyperion 2.0.16 setting that affects this strip. Left out: network and API
+servers, forwarding, remote control, effects, audio, USB video capture, and
+other LED devices.
+
+| Pane | Settings (defaults from the working config) |
+|---|---|
+| Layout | LEDs top/bottom/left/right 36/36/21/21; first LED position 93; reverse direction; gap length and position; sample depth 8% / 5%; overlap between neighbours; edge gap; the four corner points; LEDs to switch off; per-LED position |
+| Colour | averaging: per LED mean, per LED squared mean, per LED dominant, whole screen mean; brightness; brightness compensation; gamma per channel; saturation and brightness gain; calibration of red, green, blue, cyan, magenta, yellow, white; minimum backlight level; smoothing on/off, type, time, update rate, output delay |
+| Capture | frame rate, crop on each side, capture size; black bars on/off, threshold, mode, timing |
+| Device | port, speed, byte order, LED total, refresh interval, minimum time between frames |
+
+Layout editor:
+
+    +--------------------------------------------------------+
+    |  [ Layout diagram: screen with 114 numbered regions ]  |
+    |      selected: LED 37      (o) lit on the strip        |
+    |--------------------------------------------------------|
+    |  Left 41.7%  Right 44.4%  Top 0%  Bottom 8%   [Off]    |
+    |  Undo   Reset this light   Reset all                   |
+    +--------------------------------------------------------+
+
+- Click a region, or step with the arrow keys; that LED lights on the strip so
+  the user can match it to the screen. Shift-click selects several.
+- Drag to move, drag edges to resize, or type exact percentages. Arrow keys with
+  Option nudge by 0.1%. All of it works without a mouse.
+- Changes show on the strip immediately, with undo.
+- Per-LED edits are stored as overrides on top of the generated layout, keyed by
+  LED index. Changing LED counts, direction or corners would misplace them, so
+  the app asks before discarding them. Rerunning setup asks too.
+- Every pane has Restore Defaults. Values are range-checked in the engine as
+  well as in the interface.
 
 ## Apple design rules
 
@@ -190,6 +231,8 @@ Without the strip:
   checksum high ^ low ^ 0x55, then 450 bytes for 150 LEDs).
 - Layout reproduces the 114 rectangles in the working config and leaves
   36 LEDs black; a strip starting mid-edge is covered too.
+- Per-LED overrides: move, resize, switch off, reset, and discard on layout change.
+- Each colour setting checked against hand-calculated values.
 - Black bars: letterboxed, pillarboxed, dark-scene and fully black frames.
 - Serial output and reconnect against a pseudo-terminal.
 - On-screen strip preview and all screens in light, dark and VoiceOver.
