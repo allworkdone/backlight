@@ -48,3 +48,12 @@ import Testing
     try await Task.sleep(for: .milliseconds(100))
     #expect(engine.leds.count == 114 && engine.status == .noPort)
 }
+
+@Test func everyEffectIsKnownToTheEngine() throws {
+    for kind in EffectKind.allCases {
+        var c = Config()
+        c.effect.kind = kind
+        #expect(throws: Never.self, "\(kind)") { try Engine.check(c) }
+    }
+    #expect(EffectKind.allCases.count == 41)
+}

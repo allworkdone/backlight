@@ -20,6 +20,10 @@ struct SetupWindow: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 32)
                 .padding(.top, 24)
+                if setup.step == .lights || setup.step == .lineUp, let text = linkProblem {
+                    Label(text, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange).padding(.bottom, 12)
+                }
                 Divider()
                 footer(setup)
             }
@@ -50,6 +54,15 @@ struct SetupWindow: View {
         .padding(16)
     }
 
+    private var linkProblem: String? {
+        switch model.link {
+        case .connected: nil
+        case .noPort: "The controller is not connected. Check its USB cable."
+        case .busy: "Another app is using the lights. Quit it to continue."
+        case .error: "The controller is not responding. Unplug its USB cable and plug it back in."
+        }
+    }
+
     private func canContinue(_ s: SetupModel) -> Bool {
         switch s.step {
         case .connect: model.controller(for: s.draft) != nil && !model.hyperionRunning
@@ -71,7 +84,7 @@ struct SetupWindow: View {
         case .lights: go(s, 1)
         case .lineUp: s.replacesManualChanges ? confirmReplace = true : lineUpDone()
         case .permission:
-            model.finishSetup()
+            guard model.finishSetup() else { return }
             dismissWindow(id: "setup")
         }
     }
@@ -135,10 +148,10 @@ private struct ConnectStep: View {
                 GroupBox {
                     VStack(spacing: 10) {
                         Text("Hyperion is running").font(.headline)
-                        Text("Only one app can control the lights. Hyperion stays installed, so you can go back to it.")
+                        Text("Quit it to continue. Only one app can control the lights. Hyperion stays installed, so you can go back to it.")
                             .multilineTextAlignment(.center).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        QuitHyperionButton()
+                        QuitHyperionButton().buttonStyle(.borderedProminent)
                     }
                     .padding(8)
                     .frame(maxWidth: .infinity)
@@ -220,7 +233,9 @@ private struct LineUpStep: View {
         VStack(spacing: 14) {
             Text(setup.mark == 4 ? "Move the light to the last one before the strip overlaps or ends" : "Move the lit light to this corner")
                 .font(.title2.bold()).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
-            Text("One light on the strip is on. The corners are named as you see them from the front.")
+            Text(setup.mark == 4
+                ? "It should sit right beside the light where the strip begins. Extra lights beyond it stay off."
+                : "One light on the strip is on. The corners are named as you see them from the front.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
 
             Picker("Corner", selection: $setup.mark) {
@@ -233,11 +248,12 @@ private struct LineUpStep: View {
             HStack {
                 Slider(
                     value: Binding { Double(setup.position) } set: { setup.position = Int($0.rounded()) },
-                    in: 0...Double(setup.total - 1)
+                    in: 0...Double(max(setup.total - 1, 1))
                 ) {
                     Text("Light")
                 }
                 .labelsHidden()
+                .disabled(setup.total < 2)
                 .accessibilityValue("Light \(setup.position + 1) of \(setup.total)")
                 Text("Light \(setup.position + 1)").monospacedDigit().frame(width: 70, alignment: .trailing)
                 Stepper("Move by one light", value: $setup.position, in: 0...setup.total - 1).labelsHidden()

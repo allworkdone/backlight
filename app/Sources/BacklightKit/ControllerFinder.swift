@@ -75,15 +75,14 @@ public final class ControllerFinder {
 
     static func group(_ ports: [Port]) -> [Controller] {
         let devices = Dictionary(grouping: ports, by: \.location).sorted { $0.key < $1.key }
-        let names = devices.map { $0.value[0].serial ?? "ch340" }
-        return zip(devices, names).map { device, name in
-            let shared = names.filter { $0 == name }.count > 1
+        return devices.map { device in
             var found: [PortKind: String] = [:]
             for p in device.value {
                 if p.driver.hasPrefix("com.apple.") { found[.apple] = p.path }
                 if p.driver.hasPrefix("cn.wch.") { found[.wch] = p.path }
             }
-            return Controller(id: shared ? "\(name)@\(device.key)" : name, ports: found)
+            // The place matters even for one device: another CH340 board may be plugged in later.
+            return Controller(id: "\(device.value[0].serial ?? "ch340")@\(device.key)", ports: found)
         }.filter { !$0.ports.isEmpty }
     }
 

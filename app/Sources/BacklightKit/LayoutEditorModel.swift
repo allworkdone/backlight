@@ -14,7 +14,10 @@ public final class LayoutEditorModel {
     private var undoStack: [Config.Layout] = []
     private var redoStack: [Config.Layout] = []
     private var inGesture = false
-    @ObservationIgnored public var onChange: ((Config.Layout) -> Void)?
+    /// Why the last change was refused.
+    public private(set) var problem: String?
+    /// Returns false to refuse a layout.
+    @ObservationIgnored public var onChange: ((Config.Layout) -> Bool)?
 
     static let minimum = 0.005
 
@@ -141,7 +144,7 @@ public final class LayoutEditorModel {
     public func changeLayout(_ change: (inout Config.Layout) -> Void) -> Bool {
         var l = layout
         change(&l)
-        guard layout.hasManualChanges, renumbers(l) else {
+        guard layout.hasManualChanges, renumbers(l) || !l.hasManualChanges else {
             commit(l)
             return false
         }
@@ -174,27 +177,36 @@ public final class LayoutEditorModel {
     public var canRedo: Bool { !redoStack.isEmpty }
 
     public func undo() {
-        guard let l = undoStack.popLast() else { return }
-        redoStack.append(layout)
-        replace(l)
+        guard let l = undoStack.last else { return }
+        let now = layout
+        guard replace(l) else { return }
+        undoStack.removeLast()
+        redoStack.append(now)
     }
     public func redo() {
-        guard let l = redoStack.popLast() else { return }
-        undoStack.append(layout)
-        replace(l)
+        guard let l = redoStack.last else { return }
+        let now = layout
+        guard replace(l) else { return }
+        redoStack.removeLast()
+        undoStack.append(now)
     }
 
     private func commit(_ l: Config.Layout) {
-        guard l != layout, (try? Engine.layout(l)) != nil else { return }
-        if !inGesture {
-            undoStack.append(layout)
-            redoStack = []
-        }
-        replace(l)
+        let before = layout
+        guard l != before, replace(l), !inGesture else { return }
+        undoStack.append(before)
+        redoStack = []
     }
-    private func replace(_ l: Config.Layout) {
+
+    /// Shows a layout only if it was accepted, so the picture always matches the strip.
+    private func replace(_ l: Config.Layout) -> Bool {
+        guard (try? Engine.layout(l)) != nil, onChange?(l) != false else {
+            problem = "That doesn’t fit this strip. Check the number of lights under Device."
+            return false
+        }
+        problem = nil
         layout = l
         selection = selection.filter { $0 < count }
-        onChange?(l)
+        return true
     }
 }

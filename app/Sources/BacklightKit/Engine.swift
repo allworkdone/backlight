@@ -17,6 +17,7 @@ public enum EngineError: Error, Equatable {
 public enum EngineMode: Equatable, Sendable {
     case off, screen
     case color(RGB)
+    case effect
 }
 
 public enum EngineStatus: Int32, Sendable {
@@ -36,12 +37,22 @@ public final class Engine: @unchecked Sendable {
         if code != 0 { throw EngineError(code: code) }
     }
 
+    /// Turns the strip off and ends all work. The engine cannot be started again.
+    public func stop() { bl_stop(raw) }
+
+    /// Throws if `apply` would.
+    public static func check(_ config: Config) throws {
+        let code = bl_check_config(String(decoding: try JSON.encode(config), as: UTF8.self))
+        if code != 0 { throw EngineError(code: code) }
+    }
+
     public func setPort(_ path: String?) { bl_set_port(raw, path) }
 
     public func setMode(_ mode: EngineMode) {
         switch mode {
         case .off: bl_set_mode(raw, 0, 0, 0, 0)
         case .screen: bl_set_mode(raw, 1, 0, 0, 0)
+        case .effect: bl_set_mode(raw, 3, 0, 0, 0)
         case .color(let c): bl_set_mode(raw, 2, c.r, c.g, c.b)
         }
     }
@@ -91,8 +102,17 @@ public final class Engine: @unchecked Sendable {
 }
 
 /// The first light after each corner, and the last light in use.
-public struct Marks: Codable, Equatable, Sendable {
+public struct Marks: Equatable, Sendable {
     /// Top left, top right, bottom right, bottom left, last.
     public var values = [21, 57, 78, 0, 113]
     public init(_ values: [Int] = [21, 57, 78, 0, 113]) { self.values = values }
+
+    /// The marks that produce `layout`, or `nil` if a side has no lights.
+    public init?(_ layout: Config.Layout) {
+        var m = [UInt16](repeating: 0, count: 5)
+        guard let json = try? JSON.encode(layout),
+            bl_marks_from_layout(String(decoding: json, as: UTF8.self), &m) == 0
+        else { return nil }
+        values = m.map(Int.init)
+    }
 }

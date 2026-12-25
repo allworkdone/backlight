@@ -27,7 +27,7 @@ follows the screen without a browser, a port name, a baud rate or a config file.
 
 ## Non-goals (version 1) [proposed]
 
-Effects, music mode, phone/network control, other LED protocols, multiple
+Music mode, phone/network control, other LED protocols, multiple
 strips, Windows, HDR tone mapping, App Store release.
 
 ## Anti-goals
@@ -119,6 +119,14 @@ the engine a port path. Match USB vendor/product in IOKit, never the port name. 
 device, so one controller shows once. Prefer Apple's driver port, fall back to
 WCH. Several matching controllers: setup lists them and asks which one, by
 flashing it. Remember the port kind and speed that the user confirmed.
+
+## Effects
+
+[user] wants Hyperion's effects. All 41 presets of 2.0.16 are drawn by the Rust
+engine, with a speed for each and a colour where the effect has a single one.
+Fire, Matrix and Lights are drawn by code in place of Hyperion's animated
+images. Notify Blue and System Shutdown repeat, and the latter never shuts
+anything down. Flashing effects show a caution.
 
 ## Setup window
 

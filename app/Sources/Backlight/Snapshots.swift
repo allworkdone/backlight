@@ -51,6 +51,8 @@ enum Snapshots {
             await shot("panel", MenuPanel())
             model.update { $0.source = .color }
             await shot("panel-colour", MenuPanel())
+            model.update { $0.source = .effect; $0.config.effect.kind = .strobeRed }
+            await shot("panel-effect", MenuPanel())
             for pane in SettingsView.Pane.allCases {
                 await shot("settings-\(pane.rawValue)", SettingsView(pane: pane))
             }

@@ -40,12 +40,16 @@ struct MenuPanel: View {
             Picker("Light source", selection: model.binding(\.source)) {
                 Text("Screen").tag(BacklightKit.Source.screen)
                 Text("Colour").tag(BacklightKit.Source.color)
+                Text("Effect").tag(BacklightKit.Source.effect)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
 
             if model.settings.source == .color {
                 ColorPicker("Colour", selection: model.colorBinding(\.fixedColor), supportsOpacity: false)
+            }
+            if model.settings.source == .effect {
+                EffectControls()
             }
             LabeledContent("Brightness") {
                 Slider(
@@ -88,7 +92,7 @@ struct MenuPanel: View {
                 .buttonStyle(.borderedProminent)
             case .portBusy(hyperion: true):
                 QuitHyperionButton()
-            case .needsPermission:
+            case .needsPermission, .captureFailed:
                 Button("Open System Settings") { SystemSettings.openScreenRecording() }
             default:
                 EmptyView()
@@ -101,6 +105,48 @@ struct MenuPanel: View {
             return model.state.title
         }
         return "\(d.name) – Connected"
+    }
+}
+
+private struct EffectControls: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let effect = model.settings.config.effect
+        Picker("Effect", selection: Binding {
+            effect.kind
+        } set: { kind in
+            // A colour chosen for one effect rarely suits the next.
+            model.update { $0.config.effect.kind = kind; $0.config.effect.color = nil }
+        }) {
+            ForEach(EffectKind.Group.allCases, id: \.self) { group in
+                Section(group.rawValue) {
+                    ForEach(EffectKind.allCases.filter { $0.group == group }, id: \.self) { Text($0.title).tag($0) }
+                }
+            }
+        }
+        LabeledContent("Speed") {
+            Slider(value: model.binding(\.config.effect.speed), in: 0.1...5) { Text("Speed") }
+                .labelsHidden()
+                .accessibilityValue("\(effect.speed.formatted(.number.precision(.fractionLength(1)))) times")
+        }
+        if let color = effect.kind.defaultColor {
+            HStack {
+                ColorPicker("Colour", selection: Binding {
+                    Color(effect.color ?? color)
+                } set: { c in
+                    model.update { $0.config.effect.color = RGB(c) }
+                }, supportsOpacity: false)
+                Spacer()
+                if effect.color != nil {
+                    Button("Reset") { model.update { $0.config.effect.color = nil } }
+                }
+            }
+        }
+        if effect.kind.group == .flashing {
+            Label("This effect flashes. Avoid it around anyone sensitive to flashing lights.", systemImage: "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

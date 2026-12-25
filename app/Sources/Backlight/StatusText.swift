@@ -11,6 +11,7 @@ extension AppState {
         case .portBusy(hyperion: false): "Another app is using the lights"
         case .displayMissing: "Display not connected"
         case .needsPermission: "Screen recording is not allowed"
+        case .captureFailed: "Backlight can’t see the screen"
         case .failed: "The lights are not responding"
         }
     }
@@ -23,6 +24,7 @@ extension AppState {
         case .portBusy(hyperion: false): "Quit the other app, and Backlight will connect."
         case .displayMissing: "The lights come back when the display does."
         case .needsPermission: "Backlight needs it to match your lights to the picture."
+        case .captureFailed: "Trying again. If this stays, turn screen recording off and on for Backlight."
         case .failed: "Unplug the USB cable and plug it back in."
         }
     }

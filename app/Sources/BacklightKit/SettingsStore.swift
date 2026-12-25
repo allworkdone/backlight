@@ -2,11 +2,10 @@ import Foundation
 
 /// Which driver's port to use for the controller.
 public enum PortKind: String, Codable, CaseIterable, Sendable { case apple, wch }
-public enum Source: String, Codable, CaseIterable, Sendable { case screen, color }
+public enum Source: String, Codable, CaseIterable, Sendable { case screen, color, effect }
 
 public struct AppSettings: Codable, Equatable, Sendable {
     public var config = Config()
-    public var marks = Marks()
     public var displayKey: String?
     public var controllerKey: String?
     public var portKind = PortKind.apple
@@ -29,7 +28,9 @@ public final class SettingsStore {
         settings = AppSettings()
         guard let data = defaults.data(forKey: Self.key) else { return }
         do {
-            settings = try JSON.decode(data, defaults: AppSettings())
+            let saved = try JSON.decode(data, defaults: AppSettings())
+            try Engine.check(saved.config)
+            settings = saved
         } catch {
             defaults.set(data, forKey: Self.backupKey)
         }
@@ -37,8 +38,13 @@ public final class SettingsStore {
 
     /// Setup choices kept while macOS restarts the app for the screen permission.
     public var setupDraft: AppSettings? {
-        get { defaults.data(forKey: Self.draftKey).flatMap { try? JSON.decode($0, defaults: AppSettings()) } }
+        get { defaults.data(forKey: Self.draftKey).flatMap(Self.valid) }
         set { newValue == nil ? defaults.removeObject(forKey: Self.draftKey) : save(newValue, Self.draftKey) }
+    }
+
+    private static func valid(_ data: Data) -> AppSettings? {
+        guard let s = try? JSON.decode(data, defaults: AppSettings()), (try? Engine.check(s.config)) != nil else { return nil }
+        return s
     }
 
     private func save(_ value: AppSettings?, _ key: String) {

@@ -94,8 +94,10 @@ struct NumberField: View {
     var body: some View {
         LabeledContent(title) {
             HStack(spacing: 4) {
-                TextField(title, value: Binding { value } set: { value = min(max($0, range.lowerBound), range.upperBound) }, format: .number.grouping(.never))
-                    .labelsHidden().multilineTextAlignment(.trailing).frame(width: 90)
+                CommitField(title, value: Double(value)) {
+                    value = min(max(Int($0.rounded().clamped(to: -1e9...1e9)), range.lowerBound), range.upperBound)
+                }
+                    .multilineTextAlignment(.trailing).frame(width: 90)
                 Stepper(title, value: $value, in: range).labelsHidden()
             }
         }

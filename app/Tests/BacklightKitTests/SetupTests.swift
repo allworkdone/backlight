@@ -61,8 +61,20 @@ import Testing
         m.mark = 1
         m.position = 90
         #expect(!m.applyMarks() && m.problem != nil)
-        m.total = 60
-        #expect(m.draft.marks.values.allSatisfy { $0 < 60 })
+    }
+
+    @Test func typingATotalKeepsTheCorners() {
+        let m = model()
+        m.step = .lineUp
+        for typed in [6, 60] { m.total = typed }
+        #expect(m.marks == Marks() && !m.applyMarks() && m.problem != nil)
+        m.total = 150
+        #expect(m.applyMarks())
+    }
+
+    @Test func rerunKeepsALayoutChangedInSettings() {
+        let m = model { $0.config.layout.top = 38 }
+        #expect(m.applyMarks() && m.draft.config.layout.top == 38)
     }
 
     @Test func manualChanges() {
@@ -123,6 +135,15 @@ import Testing
         #expect(m.layout == Config.Layout())
     }
 
+    @Test func refusedLayoutsAreNotShown() {
+        let m = LayoutEditorModel(layout: Config.Layout())
+        m.onChange = { $0.top <= 40 }
+        m.changeLayout { $0.top = 100 }
+        #expect(m.layout.top == 36 && m.problem != nil && !m.canUndo)
+        m.changeLayout { $0.top = 38 }
+        #expect(m.layout.top == 38 && m.problem == nil && m.canUndo)
+    }
+
     @Test func layoutChangeAsksFirst() {
         let m = LayoutEditorModel(layout: Config.Layout())
         m.select(10)
@@ -135,6 +156,10 @@ import Testing
         #expect(m.layout == before && m.pending == nil)
         m.changeLayout { $0.top = 30 }
         m.confirmPending()
+        m.toggleOff()
+        #expect(m.changeLayout { $0 = Config.Layout() } == true)
+        m.cancelPending()
+        m.toggleOff()
         #expect(m.layout.top == 30 && !m.layout.hasManualChanges)
     }
 }

@@ -31,7 +31,10 @@ public final class SetupModel {
     public var mark = 0
     /// Shown when the lights could not be lined up.
     public private(set) var problem: String?
-    private let original: AppSettings
+    public var marks: Marks
+    /// The layout setup began with, and the marks that match it.
+    private let startLayout: Config.Layout
+    private let startMarks: Marks
     private var attempt = 0
     private var askedPower = false
 
@@ -41,8 +44,11 @@ public final class SetupModel {
     public var available: Set<PortKind> = [.apple, .wch]
 
     public init(settings: AppSettings, resuming: AppSettings? = nil) {
-        original = settings
-        draft = resuming ?? settings
+        let begin = resuming ?? settings
+        draft = begin
+        startLayout = begin.config.layout
+        startMarks = Marks(begin.config.layout) ?? Marks()
+        marks = startMarks
         draft.source = .screen
         draft.isOn = true
         if resuming != nil {
@@ -108,26 +114,26 @@ public final class SetupModel {
     // MARK: Line up
 
     public var position: Int {
-        get { draft.marks.values[mark] }
-        set { draft.marks.values[mark] = min(max(newValue, 0), draft.config.device.total - 1) }
+        get { min(marks.values[mark], total - 1) }
+        set { marks.values[mark] = min(max(newValue, 0), total - 1) }
     }
 
     public var total: Int {
         get { draft.config.device.total }
-        set {
-            draft.config.device.total = min(max(newValue, 8), 2000)
-            draft.marks.values = draft.marks.values.map { min($0, draft.config.device.total - 1) }
-        }
+        // Marks stay as they are: a number being typed passes through smaller ones.
+        set { draft.config.device.total = min(max(newValue, 1), 2000) }
     }
 
     /// Turns the marks into a layout. Returns false, with a reason, if they make no sense.
     public func applyMarks() -> Bool {
+        guard marks.values.allSatisfy({ $0 < total }) else {
+            problem = "Some corners are past the end of the strip. Go through each one again."
+            return false
+        }
         do {
-            var base = draft.config.layout
-            if !base.hasManualChanges || draft.marks != original.marks {
-                base = try Engine.layout(marks: draft.marks, base: base)
-            }
-            draft.config.layout = base
+            draft.config.layout =
+                marks == startMarks ? startLayout : try Engine.layout(marks: marks, base: startLayout)
+            try Engine.check(draft.config)
             problem = nil
             return true
         } catch {
@@ -137,9 +143,7 @@ public final class SetupModel {
     }
 
     /// Moving the corners would discard lights placed by hand.
-    public var replacesManualChanges: Bool {
-        original.config.layout.hasManualChanges && draft.marks != original.marks
-    }
+    public var replacesManualChanges: Bool { startLayout.hasManualChanges && marks != startMarks }
 
     // MARK: What the strip shows
 
@@ -150,7 +154,6 @@ public final class SetupModel {
             return [RGB](repeating: .black, count: total)
         case .lights:
             let color: BaseColor = if case .green = check { .green } else { .red }
-            // The order may be known already; show the colour that was asked about.
             return [RGB](repeating: color.rgb, count: total)
         case .lineUp:
             return (0..<total).map { $0 == position ? RGB(255, 255, 255) : .black }

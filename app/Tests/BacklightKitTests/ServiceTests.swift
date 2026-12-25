@@ -29,11 +29,20 @@ func scratchDefaults() -> UserDefaults {
         #expect(d.data(forKey: "settings.backup") == broken)
     }
 
+    @Test func unusableValuesAreKeptAside() {
+        for bad in [#"{"config":{"layout":{"top":500}}}"#, #"{"config":{"color":{"gamma":[2]}}}"#] {
+            let d = scratchDefaults()
+            d.set(Data(bad.utf8), forKey: "settings")
+            #expect(SettingsStore(defaults: d).settings == AppSettings())
+            #expect(d.data(forKey: "settings.backup") == Data(bad.utf8))
+        }
+    }
+
     @Test func missingKeysTakeDefaults() {
         let d = scratchDefaults()
-        d.set(Data(#"{"config":{"device":{"total":60}},"is_on":false}"#.utf8), forKey: "settings")
+        d.set(Data(#"{"config":{"device":{"total":200}},"is_on":false}"#.utf8), forKey: "settings")
         var want = AppSettings()
-        want.config.device.total = 60
+        want.config.device.total = 200
         want.isOn = false
         #expect(SettingsStore(defaults: d).settings == want)
     }
@@ -48,7 +57,7 @@ func scratchDefaults() -> UserDefaults {
             Port(location: 1, serial: nil, driver: wch, path: "/w"),
             Port(location: 1, serial: nil, driver: apple, path: "/a"),
         ])
-        #expect(one == [Controller(id: "ch340", ports: [.apple: "/a", .wch: "/w"])])
+        #expect(one == [Controller(id: "ch340@1", ports: [.apple: "/a", .wch: "/w"])])
         #expect(one[0].path(preferring: .apple) == "/a" && one[0].path(preferring: .wch) == "/w")
         #expect(Controller(id: "x", ports: [.wch: "/w"]).path(preferring: .apple) == "/w")
     }
@@ -79,6 +88,8 @@ func scratchDefaults() -> UserDefaults {
         #expect(state { $0.engine = .error } == .failed)
         #expect(state { $0.allowed = false; $0.hasDisplay = false } == .needsPermission)
         #expect(state { $0.hasDisplay = false } == .displayMissing)
+        #expect(state { $0.captureFailed = true } == .captureFailed)
+        #expect(state { $0.allowed = false; $0.captureFailed = true; $0.source = .effect } == .running)
         #expect(state { $0.allowed = false; $0.hasDisplay = false; $0.source = .color } == .running)
     }
 }
@@ -114,6 +125,27 @@ func scratchDefaults() -> UserDefaults {
         #expect(try await lit() == RGB(0, 0, 255))
         model.setOn(false)
         #expect(try await lit() == .black)
+    }
+
+    @Test func effectsPlayAndQuitTurnsTheStripOff() async throws {
+        let store = SettingsStore(defaults: scratchDefaults())
+        store.settings.setupDone = true
+        store.settings.source = .effect
+        let model = AppModel(store: store)
+        model.refresh()
+        model.update { $0.config.effect.kind = .ledTest }
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(model.currentLEDs.count == 114 && model.currentLEDs.contains { $0 != .black })
+        #expect(!model.update { $0.config.effect.speed = 0 })
+        model.shutdown()
+        #expect(model.currentLEDs.isEmpty)
+    }
+
+    @Test func refusedSetupStaysOpen() {
+        let model = AppModel(store: SettingsStore(defaults: scratchDefaults()))
+        model.beginSetup()
+        model.setup?.draft.config.device.total = 20
+        #expect(!model.finishSetup() && model.setup != nil && !model.settings.setupDone)
     }
 
     @Test func cancelledSetupChangesNothing() {

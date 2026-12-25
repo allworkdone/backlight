@@ -12,7 +12,7 @@ struct LayoutPane: View {
         }
         .onAppear {
             let e = LayoutEditorModel(layout: model.settings.config.layout)
-            e.onChange = { l in model.update { $0.config.layout = l } }
+            e.onChange = { l in model.update { $0.config.layout = l } }  // Refused layouts are not shown.
             editor = e
             model.previewUsers += 1
         }
@@ -43,6 +43,9 @@ private struct LayoutEditor: View {
             LayoutDiagram(editor: editor, colors: model.previewLEDs)
                 .aspectRatio(model.chosenDisplay?.aspect ?? 16 / 9, contentMode: .fit)
                 .frame(maxHeight: showGenerator ? 200 : 370)
+            if let problem = editor.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
             selectionBar
             DisclosureGroup("Counts, direction and depth", isExpanded: $showGenerator) {
                 ScrollView { GeneratorForm(editor: editor) }.frame(height: 270)
@@ -72,7 +75,7 @@ private struct LayoutEditor: View {
                     .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo)
                 Button("Reset All") { editor.resetAll() }.disabled(!editor.layout.hasManualChanges)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 edge("Left", .left, \.hmin)
                 edge("Right", .right, \.hmax)
                 edge("Top", .top, \.vmin)
@@ -97,11 +100,10 @@ private struct LayoutEditor: View {
         let value = editor.selection.min().flatMap(editor.rect).map { $0[keyPath: path] * 100 } ?? 0
         return HStack(spacing: 4) {
             Text(name).fixedSize()
-            TextField(name, value: Binding { value } set: { editor.setEdge(edge, to: $0 / 100) },
-                      format: .number.precision(.fractionLength(0...2)))
-                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 50)
+            CommitField(name, value: value, digits: 2) { editor.setEdge(edge, to: $0 / 100) }
+                .multilineTextAlignment(.trailing).frame(width: 46)
                 .accessibilityLabel("\(name), percent")
-            Text("%").foregroundStyle(.secondary)
+            Text("%").foregroundStyle(.secondary).fixedSize()
         }
     }
 }

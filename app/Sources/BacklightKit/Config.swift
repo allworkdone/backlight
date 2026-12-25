@@ -58,6 +58,13 @@ public struct Config: Codable, Equatable, Sendable {
         public var overrides: [Int: LEDRect] = [:]
         public init() {}
 
+        /// One light. Fits every strip.
+        static var placeholder: Layout {
+            var l = Layout()
+            (l.top, l.right, l.bottom, l.left, l.position) = (1, 0, 0, 0, 0)
+            return l
+        }
+
         public var hasManualChanges: Bool { !off.isEmpty || !overrides.isEmpty }
     }
     public enum Mapping: String, Codable, CaseIterable, Sendable { case mean, squared, dominant, screen }
@@ -113,12 +120,21 @@ public struct Config: Codable, Equatable, Sendable {
         public init() {}
     }
 
+    public struct Effect: Codable, Equatable, Sendable {
+        public var kind = EffectKind.rainbowSwirl
+        public var speed = 1.0
+        /// Replaces the effect's own colour, for effects that have one.
+        public var color: RGB?
+        public init() {}
+    }
+
     public var device = Device()
     public var layout = Layout()
     public var color = ColorSettings()
     public var smoothing = Smoothing()
     public var bars = Bars()
     public var capture = Capture()
+    public var effect = Effect()
     public init() {}
 }
 

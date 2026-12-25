@@ -4,7 +4,7 @@ import Observation
 public enum AppState: Equatable, Sendable {
     case needsSetup, off, running, notConnected
     case portBusy(hyperion: Bool)
-    case displayMissing, needsPermission, failed
+    case displayMissing, needsPermission, captureFailed, failed
 
     public struct Inputs {
         public var setupDone = true
@@ -15,6 +15,7 @@ public enum AppState: Equatable, Sendable {
         public var engine = EngineStatus.connected
         public var allowed = true
         public var hasDisplay = true
+        public var captureFailed = false
         public init() {}
     }
 
@@ -28,6 +29,7 @@ public enum AppState: Equatable, Sendable {
         if i.source == .screen {
             if !i.allowed { return .needsPermission }
             if !i.hasDisplay { return .displayMissing }
+            if i.captureFailed { return .captureFailed }
         }
         return .running
     }
@@ -44,6 +46,8 @@ public final class AppModel {
     public private(set) var hyperionRunning = false
     public private(set) var screenAllowed = false
     public private(set) var previewLEDs: [RGB] = []
+    /// The connection to the controller, also during setup.
+    public private(set) var link = EngineStatus.noPort
     /// Why the last change was not accepted.
     public private(set) var rejected: String?
     public private(set) var setup: SetupModel?
@@ -55,6 +59,7 @@ public final class AppModel {
     @ObservationIgnored private var engine: Engine?
     @ObservationIgnored private let finder = ControllerFinder()
     @ObservationIgnored private let capture = ScreenCapture()
+    @ObservationIgnored private var captureFailed = false
     @ObservationIgnored private var captured: CaptureKey?
     @ObservationIgnored private var captureTask: Task<Void, Never>?
     @ObservationIgnored private var pauses: Set<Pause> = []
@@ -83,6 +88,7 @@ public final class AppModel {
         finder.start()
         capture.onStop = { [weak self] in
             self?.captured = nil
+            self?.captureFailed = true
             Task {
                 try? await Task.sleep(for: .seconds(2))
                 self?.refresh()
@@ -125,6 +131,8 @@ public final class AppModel {
 
     /// Turns the strip off and lets go of the controller.
     public func shutdown() {
+        // Capture may still hold the engine, so stopping cannot wait for it to be released.
+        engine?.stop()
         engine = nil
     }
 
@@ -138,24 +146,26 @@ public final class AppModel {
     public func setOn(_ on: Bool) { update { $0.isOn = on } }
 
     /// Applies a change if the engine accepts it.
-    public func update(_ change: (inout AppSettings) -> Void) {
+    @discardableResult
+    public func update(_ change: (inout AppSettings) -> Void) -> Bool {
         var next = settings
         change(&next)
-        guard next != settings else { return }
+        guard next != settings else { return true }
         if next.config != settings.config {
             do {
-                _ = try Engine.layout(next.config.layout)
+                try Engine.check(next.config)
                 try engine?.apply(engineConfig(next.config))
                 applied = engineConfig(next.config)
             } catch {
                 rejected = "That value can’t be used, so the previous setting was kept."
-                return
+                return false
             }
         }
         rejected = nil
         settings = next
         store.settings = next
         refresh()
+        return true
     }
 
     /// Lights exactly these colours on the strip until called with `nil`.
@@ -170,16 +180,20 @@ public final class AppModel {
         refresh()
     }
 
-    public func finishSetup() {
-        guard let s = setup else { return }
-        store.setupDraft = nil
-        setup = nil
-        update {
+    /// Returns false, and keeps setup open, if the result cannot be used.
+    @discardableResult
+    public func finishSetup() -> Bool {
+        guard let s = setup else { return false }
+        let saved = update {
             $0 = s.draft
             $0.setupDone = true
             $0.isOn = true
         }
+        guard saved else { return false }
+        store.setupDraft = nil
+        setup = nil
         refresh()
+        return true
     }
 
     public func cancelSetup() {
@@ -211,7 +225,9 @@ public final class AppModel {
         set(\.hyperionRunning, HyperionConflict.isRunning)
         if !screenAllowed { set(\.screenAllowed, ScreenCapture.isAllowed) }
 
-        let config = engineConfig(s.config)
+        var config = engineConfig(s.config)
+        // Until the corners are set, the old layout may not fit the strip being set up.
+        if let setup, setup.step != .permission { config.layout = .placeholder }
         if applied != config, (try? engine.apply(config)) != nil { applied = config }
 
         let controller = controller(for: s)
@@ -225,9 +241,11 @@ public final class AppModel {
         i.source = s.source
         i.hasController = controller != nil
         i.hyperionRunning = hyperionRunning
-        i.engine = engine.status
+        set(\.link, engine.status)
+        i.engine = link
         i.allowed = screenAllowed
         i.hasDisplay = display != nil
+        i.captureFailed = captureFailed
         set(\.state, AppState.resolve(i))
 
         // Finishing setup shows the live picture before anything is saved.
@@ -237,8 +255,10 @@ public final class AppModel {
         let follow = live && awake && s.source == .screen && screenAllowed
         if live && awake && s.source == .color {
             engine.setMode(.color(s.fixedColor))
+        } else if live && awake && s.source == .effect {
+            engine.setMode(.effect)
         } else {
-            engine.setMode(follow && display != nil ? .screen : .off)
+            engine.setMode(follow && display != nil && !captureFailed ? .screen : .off)
         }
         follow ? capture(display, s.config.capture) : capture(nil, s.config.capture)
     }
@@ -258,7 +278,9 @@ public final class AppModel {
             guard let key else { return await capture.stop() }
             do {
                 try await capture.start(display: key.display, capture: key.capture) { engine.push($0) }
+                self.captureFailed = false
             } catch {
+                self.captureFailed = true
                 try? await Task.sleep(for: .seconds(2))
                 if self.captured == key { self.captured = nil }
             }
