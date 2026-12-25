@@ -5,7 +5,19 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
 
-    func applicationDidFinishLaunching(_ notification: Notification) { model.start() }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        if let folder = Snapshots.folder {
+            Task { await Snapshots.run(into: folder) }
+            return
+        }
+        #endif
+        model.start()
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model.isQuitting = true
+        return .terminateNow
+    }
     func applicationWillTerminate(_ notification: Notification) { model.shutdown() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
@@ -40,16 +52,15 @@ struct BacklightApp: App {
 private struct MenuIcon: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Image(systemName: model.state == .running ? "light.panel.fill" : "light.panel")
             .accessibilityLabel("Backlight")
             .task {
-                if !model.settings.setupDone || model.setup != nil { openWindow(id: "setup") }
                 #if DEBUG
-                if ProcessInfo.processInfo.environment["BACKLIGHT_OPEN_SETTINGS"] != nil { openSettings() }
+                if Snapshots.folder != nil { return }
                 #endif
+                if !model.settings.setupDone || model.setup != nil { openWindow(id: "setup") }
             }
     }
 }

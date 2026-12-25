@@ -231,7 +231,6 @@ private struct LineUpStep: View {
             MonitorPicture(mark: setup.mark).frame(height: 130)
 
             HStack {
-                Button("Previous light", systemImage: "minus") { setup.position -= 1 }
                 Slider(
                     value: Binding { Double(setup.position) } set: { setup.position = Int($0.rounded()) },
                     in: 0...Double(setup.total - 1)
@@ -240,11 +239,9 @@ private struct LineUpStep: View {
                 }
                 .labelsHidden()
                 .accessibilityValue("Light \(setup.position + 1) of \(setup.total)")
-                Button("Next light", systemImage: "plus") { setup.position += 1 }
-                Text("\(setup.position + 1)").monospacedDigit().frame(width: 40, alignment: .trailing)
+                Text("Light \(setup.position + 1)").monospacedDigit().frame(width: 70, alignment: .trailing)
+                Stepper("Move by one light", value: $setup.position, in: 0...setup.total - 1).labelsHidden()
             }
-            .labelStyle(.iconOnly)
-            .buttonRepeatBehavior(.enabled)
 
             HStack(spacing: 24) {
                 Picker("Display", selection: $setup.draft.displayKey) {

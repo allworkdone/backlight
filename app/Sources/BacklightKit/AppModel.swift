@@ -48,6 +48,7 @@ public final class AppModel {
     public private(set) var rejected: String?
     public private(set) var setup: SetupModel?
 
+    @ObservationIgnored public var isQuitting = false
     /// Views that show live colours raise this while visible.
     @ObservationIgnored public var previewUsers = 0
     @ObservationIgnored private let store: SettingsStore
@@ -182,6 +183,8 @@ public final class AppModel {
     }
 
     public func cancelSetup() {
+        // macOS restarts the app for the screen permission; setup carries on afterwards.
+        guard !isQuitting else { return }
         store.setupDraft = nil
         setup = nil
         refresh()

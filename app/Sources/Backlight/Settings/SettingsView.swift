@@ -3,8 +3,8 @@ import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
-    enum Pane: String { case general, layout, colour, capture, device }
-    @State private var pane = Pane(rawValue: ProcessInfo.processInfo.environment["BACKLIGHT_OPEN_SETTINGS"] ?? "") ?? .general
+    enum Pane: String, CaseIterable { case general, layout, colour, capture, device }
+    @State var pane = Pane.general
 
     var body: some View {
         TabView(selection: $pane) {

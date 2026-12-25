@@ -6,7 +6,8 @@ struct LayoutPane: View {
     @State private var editor: LayoutEditorModel?
 
     var body: some View {
-        Group {
+        ZStack {
+            Color.clear  // Something to appear before the editor exists.
             if let editor { LayoutEditor(editor: editor) }
         }
         .onAppear {
@@ -71,7 +72,7 @@ private struct LayoutEditor: View {
                     .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo)
                 Button("Reset All") { editor.resetAll() }.disabled(!editor.layout.hasManualChanges)
             }
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 edge("Left", .left, \.hmin)
                 edge("Right", .right, \.hmax)
                 edge("Top", .top, \.vmin)
@@ -95,10 +96,10 @@ private struct LayoutEditor: View {
     private func edge(_ name: String, _ edge: LayoutEditorModel.Edge, _ path: KeyPath<LEDRect, Double>) -> some View {
         let value = editor.selection.min().flatMap(editor.rect).map { $0[keyPath: path] * 100 } ?? 0
         return HStack(spacing: 4) {
-            Text(name)
+            Text(name).fixedSize()
             TextField(name, value: Binding { value } set: { editor.setEdge(edge, to: $0 / 100) },
                       format: .number.precision(.fractionLength(0...2)))
-                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 54)
+                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 50)
                 .accessibilityLabel("\(name), percent")
             Text("%").foregroundStyle(.secondary)
         }
