@@ -1,0 +1,16 @@
+Backlight: lights behind your monitor that follow the screen
+
+You need: a Mac with Apple silicon, macOS 26 or later, and an Adalight USB
+LED strip.
+
+Install
+1. Drag Backlight onto the Applications folder.
+2. Open Backlight from Applications. macOS says it cannot verify the app,
+   because it is not registered with Apple. Click Done.
+3. Open System Settings, then Privacy & Security. Scroll down to the message
+   about Backlight and click Open Anyway.
+4. Follow the setup window. When macOS asks, allow screen recording: Backlight
+   uses it to read the colours on your screen. Nothing leaves your Mac.
+
+Backlight lives in the menu bar, not the Dock. If you use Hyperion, quit it
+first, since only one app can drive the strip.

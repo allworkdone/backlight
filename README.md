@@ -9,6 +9,7 @@ Needs macOS 26 or later on Apple Silicon, Xcode and Rust.
 
     scripts/build-app.sh        # builds build/Backlight.app
     open build/Backlight.app
+    scripts/make-dmg.sh         # packs it into build/Backlight-<version>.dmg to share
     scripts/test.sh             # runs every test
 
 Setup opens on first launch: connect, check the lights, line up the corners,
