@@ -4,7 +4,7 @@ files = [stage + "/Backlight.app", stage + "/Read me first.txt"]
 symlinks = {"Applications": "/Applications"}
 icon = "app/Resources/AppIcon.icns"
 background = stage + "/background.png"
-format = "UDZO"
+format = "ULMO"
 # The 480 point picture plus the title bar.
 window_rect = ((240, 200), (660, 512))
 default_view = "icon-view"

@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 const RETRY: Duration = Duration::from_secs(2);
 const WRITE_TIMEOUT: Duration = Duration::from_millis(200);
-/// Music needs quicker steps than the smoothing rate gives.
-const MUSIC_TICK: Duration = Duration::from_millis(15);
+/// How long the thread sleeps when nothing is going on. Every change wakes it.
+const IDLE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -53,7 +53,11 @@ struct State {
     mode: Mode,
     test: Option<Vec<Rgb>>,
     incoming: Option<Owned>,
+    /// A used picture, kept for its memory.
+    spare: Option<Owned>,
     sound: Vec<f32>,
+    /// Music mode is dark, so silence needs no attention.
+    quiet: bool,
     status: Status,
     leds: Vec<Rgb>,
     stop: bool,
@@ -91,7 +95,9 @@ impl Engine {
                 mode: Mode::Off,
                 test: None,
                 incoming: None,
+                spare: None,
                 sound: vec![],
+                quiet: false,
                 status: Status::NoPort,
                 leds: vec![],
                 stop: false,
@@ -143,8 +149,10 @@ impl Engine {
         if !f.valid() {
             return;
         }
-        let owned = Owned { data: f.data.to_vec(), width: f.width, height: f.height, stride: f.stride };
-        self.shared.lock().incoming = Some(owned);
+        let mut data = self.shared.lock().spare.take().map_or(vec![], |o| o.data);
+        data.clear();
+        data.extend_from_slice(f.data);
+        self.change(|s| s.incoming = Some(Owned { data, width: f.width, height: f.height, stride: f.stride }));
     }
 
     /// Sound at `music::RATE`, one channel. Only the newest part is kept.
@@ -154,6 +162,11 @@ impl Engine {
             s.sound.extend_from_slice(&samples[samples.len().saturating_sub(WINDOW)..]);
             let extra = s.sound.len().saturating_sub(WINDOW);
             s.sound.drain(..extra);
+            if s.quiet && samples.iter().all(|&v| v == 0.0) {
+                return;
+            }
+            drop(s);
+            self.shared.wake.notify_one();
         }
     }
 
@@ -197,6 +210,17 @@ struct Worker {
     effect: Player,
     music: Listener,
     frame: Option<Owned>,
+    /// The picture has not been looked at since it arrived or the settings changed.
+    fresh: bool,
+    /// The picture without the cropped edges, and what is left of that inside black bars.
+    area: Option<(Area, Area)>,
+    bars_at: Option<Instant>,
+    /// Bars have not been looked for in this picture yet.
+    bars_due: bool,
+    /// Colours of the current picture.
+    seen: Vec<Rgb>,
+    /// The lights will keep changing by themselves.
+    moving: bool,
     shown: Vec<Rgb>,
     unsent: bool,
     sent_at: Option<Instant>,
@@ -221,6 +245,12 @@ impl Worker {
             effect: Player::new(&config.effect),
             music: Listener::new(&config.music),
             frame: None,
+            fresh: true,
+            area: None,
+            bars_at: None,
+            bars_due: true,
+            seen: vec![],
+            moving: false,
             shown: vec![],
             unsent: false,
             sent_at: None,
@@ -241,7 +271,9 @@ impl Worker {
                     return;
                 }
                 if s.incoming.is_some() {
-                    self.frame = s.incoming.take();
+                    s.spare = std::mem::replace(&mut self.frame, s.incoming.take());
+                    self.fresh = true;
+                    self.bars_due = true;
                 }
                 (mode, test, sound) = (s.mode, s.test.clone(), std::mem::take(&mut s.sound));
                 let config = (s.config_version != self.config_version).then(|| s.config.clone());
@@ -259,22 +291,42 @@ impl Worker {
                 }
             }
 
-            self.compute(mode, test, &sound);
+            self.compute(mode, test.clone(), &sound);
             let status = self.send();
 
             let mut s = shared.lock();
             s.leds.clone_from(&self.shown);
+            s.quiet = self.music.quiet();
             // A port change made meanwhile is handled, and reported, on the next pass.
             if s.port_version == self.port_version {
                 s.status = status;
             }
             let changed = s.stop || s.config_version != self.config_version || s.port_version != self.port_version;
-            if !changed && s.mode == mode {
-                let tick = Duration::from_millis(1000 / self.config.smoothing.hz as u64);
-                let tick = if mode == Mode::Music { tick.min(MUSIC_TICK) } else { tick };
-                drop(shared.wake.wait_timeout(s, tick));
+            let heard = !s.sound.is_empty() && (!s.quiet || s.sound.iter().any(|&v| v != 0.0));
+            let arrived = s.incoming.is_some() || (mode == Mode::Music && heard);
+            if !changed && !arrived && s.mode == mode && s.test == test {
+                drop(shared.wake.wait_timeout(s, self.pause()));
             }
         }
+    }
+
+    fn tick(&self) -> Duration {
+        Duration::from_millis(1000 / self.config.smoothing.hz as u64)
+    }
+
+    /// Time until there is something to do, if nothing changes before that.
+    fn pause(&self) -> Duration {
+        let next = if self.moving { self.tick() } else { IDLE };
+        let port = match (&self.port, self.sent_at) {
+            (Some(_), Some(sent)) => {
+                let d = &self.config.device;
+                let due = if self.unsent { d.latch_ms.min(d.rewrite_ms) } else { d.rewrite_ms };
+                Duration::from_millis(due as u64).saturating_sub(sent.elapsed())
+            }
+            (None, _) if self.path.is_some() => self.retry_at.saturating_duration_since(Instant::now()),
+            _ => IDLE,
+        };
+        next.min(port).max(Duration::from_millis(1))
     }
 
     fn apply(&mut self, c: Config) {
@@ -287,12 +339,14 @@ impl Worker {
         }
         if c.bars != self.config.bars {
             self.bars = BarDetector::new(&c.bars);
+            self.area = None;
         }
         self.effect.set(&c.effect);
         self.music.set(&c.music);
         self.adjuster = Adjuster::new(&c.color);
         self.layout = resolve(&c.layout);
         self.unsent = true;
+        self.fresh = true;
         self.config = c;
     }
 
@@ -305,34 +359,69 @@ impl Worker {
         if test.is_some() || mode == Mode::Off {
             let leds = test.unwrap_or_else(|| vec![[0; 3]; self.layout.len()]);
             self.show_now(leds, now);
+            self.moving = false;
+            return;
+        }
+        if mode == Mode::Screen && self.frame.is_some() {
+            self.look();
+            self.smoother.set_target(&self.seen, now);
+            if let Some(leds) = self.smoother.tick(now) {
+                self.show(leds);
+            }
+            self.moving = !self.smoother.settled(now) || !self.bars.settled() || self.bars_due;
             return;
         }
         let mut target = vec![];
         match (mode, &self.frame) {
-            (Mode::Screen, Some(o)) => {
-                let f = Frame { data: &o.data, width: o.width, height: o.height, stride: o.stride };
-                let area = self.bars.update(&f, crop(&self.config, o.width, o.height));
-                sample(&f, area, &self.layout, self.config.color.mapping, &mut target);
-            }
             (Mode::Color(c), _) => target.extend(self.layout.iter().map(|l| l.map_or([0; 3], |_| c))),
             (Mode::Effect, _) => target = self.effect.render(now, &self.layout),
             (Mode::Music, _) => target = self.music.render(now, sound, &self.layout),
             _ => target.resize(self.layout.len(), [0; 3]),
         }
-        self.adjuster.apply(&mut target);
-        for (t, l) in target.iter_mut().zip(&self.layout) {
-            if l.is_none() {
-                *t = [0; 3]; // The minimum backlight level must not light these.
-            }
-        }
+        self.adjust(&mut target);
         if mode == Mode::Music {
             // Smoothing would blur the beat; the listener has its own fade.
             self.show_now(target, now);
+            self.moving = !self.music.quiet();
             return;
         }
         self.smoother.set_target(&target, now);
         if let Some(leds) = self.smoother.tick(now) {
             self.show(leds);
+        }
+        self.moving = mode == Mode::Effect || !self.smoother.settled(now);
+    }
+
+    fn adjust(&self, leds: &mut [Rgb]) {
+        self.adjuster.apply(leds);
+        for (t, l) in leds.iter_mut().zip(&self.layout) {
+            if l.is_none() {
+                *t = [0; 3]; // The minimum backlight level must not light these.
+            }
+        }
+    }
+
+    /// Works out the colours of the current picture, unless nothing has changed.
+    fn look(&mut self) {
+        let Some(o) = &self.frame else { return };
+        let f = Frame { data: &o.data, width: o.width, height: o.height, stride: o.stride };
+        let whole = crop(&self.config, o.width, o.height);
+        // Bars must hold for a number of ticks, however fast pictures arrive.
+        let tick = self.tick().mul_f32(0.9);
+        let known = self.area.filter(|a| a.0 == whole).map(|a| a.1);
+        let mut area = known.unwrap_or(whole);
+        if known.is_none() || self.bars_at.is_none_or(|t| t.elapsed() >= tick) {
+            area = self.bars.update(&f, whole);
+            self.bars_at = Some(Instant::now());
+            self.bars_due = false;
+        }
+        if self.fresh || known != Some(area) {
+            let mut seen = std::mem::take(&mut self.seen);
+            sample(&f, area, &self.layout, self.config.color.mapping, &mut seen);
+            self.adjust(&mut seen);
+            self.seen = seen;
+            self.area = Some((whole, area));
+            self.fresh = false;
         }
     }
 

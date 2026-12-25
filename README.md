@@ -11,6 +11,7 @@ Needs macOS 26 or later on Apple Silicon, Xcode and Rust.
     open build/Backlight.app
     scripts/make-dmg.sh         # packs it into build/Backlight-<version>.dmg to share
     scripts/test.sh             # runs every test
+    cd engine && cargo run --release --example bench   # speed of the engine
 
 Setup opens on first launch: connect, check the lights, line up the corners,
 allow screen recording. To keep the app, drag it to Applications.

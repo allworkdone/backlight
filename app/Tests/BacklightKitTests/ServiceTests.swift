@@ -129,6 +129,27 @@ func scratchDefaults() -> UserDefaults {
         #expect(try await lit() == .black)
     }
 
+    @Test func previewRunsOnlyWhileShown() async throws {
+        let store = SettingsStore(defaults: scratchDefaults())
+        store.settings.setupDone = true
+        store.settings.source = .effect
+        let model = AppModel(store: store)
+        model.refresh()
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(model.previewLEDs.isEmpty)
+        model.previewUsers += 1
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(model.previewLEDs.count == 114)
+        model.previewUsers -= 1
+        try await Task.sleep(for: .milliseconds(250))
+        let last = model.previewLEDs
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(model.previewLEDs == last)
+        model.previewUsers += 1
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(model.previewLEDs != last)
+    }
+
     @Test func effectsPlayAndQuitTurnsTheStripOff() async throws {
         let store = SettingsStore(defaults: scratchDefaults())
         store.settings.setupDone = true

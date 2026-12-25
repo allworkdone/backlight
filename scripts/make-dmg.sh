@@ -12,7 +12,6 @@ stage=$(mktemp -d); chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
 
 ditto build/Backlight.app "$stage/Backlight.app"
-strip -S -x "$stage/Backlight.app/Contents/MacOS/Backlight" 2>/dev/null
 identity="${BACKLIGHT_DMG_IDENTITY:--}"
 stamp=(--timestamp)
 [[ $identity == - ]] && stamp=(--timestamp=none)

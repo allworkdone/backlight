@@ -54,30 +54,39 @@ pub fn sample(f: &Frame, area: Area, leds: &[Option<Rect>], mapping: Mapping, ou
 
 fn average(f: &Frame, xs: std::ops::Range<usize>, ys: std::ops::Range<usize>, mapping: Mapping) -> Rgb {
     let n = (xs.len() * ys.len()) as u64;
-    let pixels = ys.flat_map(|y| xs.clone().map(move |x| f.pixel(x, y)));
+    let rows = ys.map(|y| f.data[y * f.stride + xs.start * 4..y * f.stride + xs.end * 4].as_chunks::<4>().0);
     match mapping {
-        Mapping::Mean | Mapping::Screen => {
-            let mut s = [0u64; 3];
-            pixels.for_each(|p| (0..3).for_each(|c| s[c] += p[c] as u64));
-            s.map(|v| (v / n) as u8)
-        }
-        Mapping::Squared => {
-            let mut s = [0u64; 3];
-            pixels.for_each(|p| (0..3).for_each(|c| s[c] += (p[c] as u64).pow(2)));
-            s.map(|v| (v as f64 / n as f64).sqrt() as u8)
-        }
+        Mapping::Mean | Mapping::Screen => sum(rows, |v| v).map(|v| (v / n) as u8),
+        Mapping::Squared => sum(rows, |v| v * v).map(|v| (v as f64 / n as f64).sqrt() as u8),
         Mapping::Dominant => {
-            let mut buckets = std::collections::BTreeMap::<u16, [u64; 4]>::new();
-            for p in pixels {
-                let key = (p[0] as u16 >> 4) << 8 | (p[1] as u16 >> 4) << 4 | p[2] as u16 >> 4;
-                let b = buckets.entry(key).or_default();
-                (0..3).for_each(|c| b[c] += p[c] as u64);
-                b[3] += 1;
+            let key = |p: &[u8; 4]| (p[2] as usize >> 4) << 8 | (p[1] as usize >> 4) << 4 | p[0] as usize >> 4;
+            let mut counts = [0u32; 4096];
+            let mut best = (0, 0);
+            for p in rows.clone().flatten() {
+                let k = key(p);
+                counts[k] += 1;
+                best = best.max((counts[k], k));
             }
-            let b = buckets.values().max_by_key(|b| b[3]).copied().unwrap_or([0, 0, 0, 1]);
-            [0, 1, 2].map(|c| (b[c] / b[3]) as u8)
+            let mut s = [0u64; 3];
+            for p in rows.flatten().filter(|p| key(p) == best.1) {
+                (0..3).for_each(|c| s[c] += p[2 - c] as u64);
+            }
+            s.map(|v| (v / best.0.max(1) as u64) as u8)
         }
     }
+}
+
+/// Adds up red, green and blue. Rows are summed in 32 bits, which the processor does many at a time.
+fn sum<'a>(rows: impl Iterator<Item = &'a [[u8; 4]]>, f: impl Fn(u32) -> u32) -> [u64; 3] {
+    let mut all = [0u64; 3];
+    for row in rows {
+        let mut s = [0u32; 4];
+        for p in row {
+            (0..4).for_each(|c| s[c] += f(p[c] as u32));
+        }
+        (0..3).for_each(|c| all[c] += s[2 - c] as u64);
+    }
+    all
 }
 
 #[cfg(test)]

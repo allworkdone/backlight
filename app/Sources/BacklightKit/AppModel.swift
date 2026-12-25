@@ -54,7 +54,9 @@ public final class AppModel {
 
     @ObservationIgnored public var isQuitting = false
     /// Views that show live colours raise this while visible.
-    @ObservationIgnored public var previewUsers = 0
+    @ObservationIgnored public var previewUsers = 0 {
+        didSet { if oldValue == 0, previewUsers > 0 { showPreview() } }
+    }
     @ObservationIgnored private let store: SettingsStore
     @ObservationIgnored private var engine: Engine?
     @ObservationIgnored private let finder = ControllerFinder()
@@ -105,11 +107,18 @@ public final class AppModel {
         if store.setupDraft != nil { beginSetup() }
         refresh()
         Task { [weak self] in
-            var beat = 0
             while let self {
-                if self.previewUsers > 0 { self.updatePreview() }
-                if beat % 10 == 0 { self.refresh() }
-                beat += 1
+                self.refresh()
+                // The slack lets macOS combine this with other work and save power.
+                try? await Task.sleep(for: .seconds(1), tolerance: .milliseconds(200))
+            }
+        }
+    }
+
+    private func showPreview() {
+        Task { [weak self] in
+            while let self, self.previewUsers > 0 {
+                self.set(\.previewLEDs, self.currentLEDs)
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
@@ -293,5 +302,4 @@ public final class AppModel {
     }
 
     var currentLEDs: [RGB] { engine?.leds ?? [] }
-    private func updatePreview() { set(\.previewLEDs, currentLEDs) }
 }

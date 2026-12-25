@@ -39,6 +39,7 @@ impl Meter {
 
 pub struct Listener {
     cfg: Music,
+    analyser: Analyser,
     samples: VecDeque<f32>,
     heard_ms: u64,
     last_ms: Option<u64>,
@@ -53,6 +54,7 @@ impl Listener {
     pub fn new(cfg: &Music) -> Self {
         Self {
             cfg: cfg.clone(),
+            analyser: Analyser::new(),
             samples: VecDeque::from(vec![0.0; WINDOW]),
             heard_ms: 0,
             last_ms: None,
@@ -80,12 +82,21 @@ impl Listener {
         } else if now_ms.saturating_sub(self.heard_ms) > STALE_MS {
             self.samples.iter_mut().for_each(|s| *s = 0.0);
         }
+        if self.quiet() {
+            return vec![[0; 3]; layout.len()];
+        }
         self.measure(dt);
         layout.iter().map(|l| l.map_or([0; 3], |r| self.light(height(&r)))).collect()
     }
 
+    /// Nothing is playing and every light has faded.
+    pub fn quiet(&self) -> bool {
+        let faded = self.bands.iter().chain([&self.overall, &self.beat]).all(|m| m.level == 0.0);
+        faded && self.samples.iter().all(|&s| s == 0.0)
+    }
+
     fn measure(&mut self, dt: f64) {
-        let loudness = spectrum(self.samples.make_contiguous());
+        let loudness = self.analyser.bands(self.samples.make_contiguous());
         let loudest = self.bands.iter().map(|b| b.peak).chain(loudness).fold(0.0, f64::max);
         for (b, &v) in self.bands.iter_mut().zip(&loudness) {
             // Treble is far quieter than bass in most music, so each band is measured
@@ -132,42 +143,65 @@ fn height(r: &Rect) -> f64 {
     x.atan2(y) / PI
 }
 
-/// Loudness of each band, from low to high.
-fn spectrum(samples: &[f32]) -> [f64; BANDS] {
-    let n = samples.len();
-    let mut v: Vec<(f64, f64)> = samples
-        .iter()
-        .enumerate()
-        .map(|(i, &s)| (s as f64 * (0.5 - 0.5 * (TAU * i as f64 / n as f64).cos()), 0.0))
-        .collect();
-    fft(&mut v);
-    let bin = |hz: f64| (hz * n as f64 / RATE as f64).round() as usize;
-    let edge = |b: usize| bin(LOWEST * (HIGHEST / LOWEST).powf(b as f64 / BANDS as f64));
-    std::array::from_fn(|b| {
-        let power: f64 = v[edge(b)..edge(b + 1).max(edge(b) + 1)].iter().map(|(r, i)| r * r + i * i).sum();
-        power.sqrt() * 4.0 / n as f64
-    })
+/// Finds the loudness of each band. What stays the same between calls is worked out once.
+struct Analyser {
+    window: Vec<f32>,
+    /// One turn, in steps of 1 / WINDOW.
+    turn: Vec<(f32, f32)>,
+    edges: [usize; BANDS + 1],
+    work: Vec<(f32, f32)>,
 }
 
-/// In-place Fourier transform. The length must be a power of two.
-fn fft(v: &mut [(f64, f64)]) {
-    let n = v.len();
-    let shift = usize::BITS - n.trailing_zeros();
-    for i in 0..n {
-        let j = i.reverse_bits() >> shift;
-        if i < j {
-            v.swap(i, j);
+impl Analyser {
+    fn new() -> Self {
+        let n = WINDOW as f64;
+        let angle = |i: usize| TAU * i as f64 / n;
+        let hz = |b: usize| LOWEST * (HIGHEST / LOWEST).powf(b as f64 / BANDS as f64);
+        Self {
+            window: (0..WINDOW).map(|i| (0.5 - 0.5 * angle(i).cos()) as f32).collect(),
+            turn: (0..WINDOW).map(|i| (angle(i).cos() as f32, -angle(i).sin() as f32)).collect(),
+            edges: std::array::from_fn(|b| (hz(b) * n / RATE as f64).round() as usize),
+            work: vec![],
         }
     }
+
+    /// From low to high. Expects `WINDOW` samples.
+    fn bands(&mut self, samples: &[f32]) -> [f64; BANDS] {
+        // Real sound needs only half the work: even samples travel as the real part, odd ones as the imaginary.
+        let half = WINDOW / 2;
+        let shown = |i: usize| samples[i] * self.window[i];
+        self.work.clear();
+        self.work.extend((0..half).map(|i| {
+            let j = i.reverse_bits() >> (usize::BITS - half.trailing_zeros());
+            (shown(j * 2), shown(j * 2 + 1))
+        }));
+        fft(&mut self.work, &self.turn);
+        let power = |k: usize| {
+            let ((a, b), (c, d)) = (self.work[k], self.work[half - k]);
+            let (even, odd) = (((a + c) / 2.0, (b - d) / 2.0), ((b + d) / 2.0, (c - a) / 2.0));
+            let (cos, sin) = self.turn[k];
+            let re = even.0 + odd.0 * cos - odd.1 * sin;
+            let im = even.1 + odd.0 * sin + odd.1 * cos;
+            (re * re + im * im) as f64
+        };
+        std::array::from_fn(|b| {
+            let (from, to) = (self.edges[b], self.edges[b + 1].max(self.edges[b] + 1));
+            (from..to).map(power).sum::<f64>().sqrt() * 4.0 / WINDOW as f64
+        })
+    }
+}
+
+/// Fourier transform of a power-of-two length, already in bit-reversed order.
+fn fft(v: &mut [(f32, f32)], turn: &[(f32, f32)]) {
     let mut half = 1;
-    while half < n {
-        for k in 0..half {
-            let (sin, cos) = (-PI * k as f64 / half as f64).sin_cos();
-            for a in (k..n).step_by(half * 2) {
-                let (x, y) = (v[a], v[a + half]);
-                let t = (y.0 * cos - y.1 * sin, y.0 * sin + y.1 * cos);
-                v[a] = (x.0 + t.0, x.1 + t.1);
-                v[a + half] = (x.0 - t.0, x.1 - t.1);
+    while half < v.len() {
+        let step = turn.len() / (half * 2);
+        for block in v.chunks_exact_mut(half * 2) {
+            let (low, high) = block.split_at_mut(half);
+            for ((a, b), &(cos, sin)) in low.iter_mut().zip(high).zip(turn.iter().step_by(step)) {
+                let t = (b.0 * cos - b.1 * sin, b.0 * sin + b.1 * cos);
+                *b = (a.0 - t.0, a.1 - t.1);
+                *a = (a.0 + t.0, a.1 + t.1);
             }
         }
         half *= 2;
@@ -232,11 +266,29 @@ mod tests {
     #[test]
     fn fft_finds_a_tone_at_its_loudness() {
         let s: Vec<f32> = (0..WINDOW).map(|i| tone(1000.0, 0.5)(i as f64 / RATE as f64) as f32).collect();
-        let v = spectrum(&s);
+        let v = Analyser::new().bands(&s);
         let top = (0..BANDS).max_by(|&a, &b| v[a].total_cmp(&v[b])).unwrap();
         let hz = |b: usize| LOWEST * (HIGHEST / LOWEST).powf(b as f64 / BANDS as f64);
         assert!(hz(top) < 1000.0 && hz(top + 1) > 1000.0, "{v:?}");
         assert!((0.4..0.8).contains(&v[top]), "{v:?}");
+        // Against the textbook sum, on a sound with many pitches.
+        let s: Vec<f32> = (0..WINDOW).map(|i| ((i * i * 7919) % 1000) as f32 / 1000.0 - 0.5).collect();
+        let mut a = Analyser::new();
+        let got = a.bands(&s);
+        for (b, got) in got.iter().enumerate() {
+            let power: f64 = (a.edges[b]..a.edges[b + 1].max(a.edges[b] + 1))
+                .map(|k| {
+                    let (re, im) = s.iter().zip(&a.window).enumerate().fold((0.0, 0.0), |(re, im), (i, (s, w))| {
+                        let (sin, cos) = (TAU * (i * k % WINDOW) as f64 / WINDOW as f64).sin_cos();
+                        let v = (s * w) as f64;
+                        (re + v * cos, im - v * sin)
+                    });
+                    re * re + im * im
+                })
+                .sum();
+            let want = power.sqrt() * 4.0 / WINDOW as f64;
+            assert!((got - want).abs() < 1e-4, "band {b}: {got} {want}");
+        }
     }
 
     #[test]

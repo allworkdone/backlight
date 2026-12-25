@@ -17,6 +17,7 @@ pub struct BarDetector {
     previous: Option<Border>,
     consistent: u32,
     inconsistent: u32,
+    settled: bool,
 }
 
 impl BarDetector {
@@ -29,6 +30,7 @@ impl BarDetector {
             previous: None,
             consistent: 0,
             inconsistent: 0,
+            settled: true,
         }
     }
 
@@ -41,13 +43,20 @@ impl BarDetector {
             *self = Self { size: (area.w, area.h), ..Self::new(&self.cfg) };
         }
         // Nothing found (a black picture) leaves the current bars alone.
-        if let Some(b) = self.detect(f, area) {
+        let found = self.detect(f, area);
+        if let Some(b) = found {
             self.settle(b);
         }
+        self.settled = found.is_none_or(|b| b == self.current);
         let widen = |n: usize| if n == 0 { 0 } else { n + self.cfg.blur as usize };
         let v = widen(self.current.horizontal).min((area.h - 1) / 2);
         let h = widen(self.current.vertical).min((area.w - 1) / 2);
         Area { x: area.x + h, y: area.y + v, w: area.w - 2 * h, h: area.h - 2 * v }
+    }
+
+    /// Whether seeing the same picture again would change nothing.
+    pub fn settled(&self) -> bool {
+        self.settled
     }
 
     fn settle(&mut self, b: Border) {

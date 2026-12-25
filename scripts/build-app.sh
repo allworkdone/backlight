@@ -13,6 +13,8 @@ out="build/Backlight.app"
 rm -rf "$out"
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 cp "app/.build/$kind/Backlight" "$out/Contents/MacOS/"
+# Symbols are more than half of the file, and only a debugger needs them.
+[[ $kind == debug ]] || strip -ruT "$out/Contents/MacOS/Backlight"
 cp app/Resources/Info.plist "$out/Contents/"
 cp THIRD_PARTY.md "$out/Contents/Resources/"
 [[ -f app/Resources/AppIcon.icns ]] && cp app/Resources/AppIcon.icns "$out/Contents/Resources/"

@@ -193,3 +193,51 @@ fn music_reaches_the_strip_and_fades() {
     let after = pty.read_for(2500);
     assert!(!lit(frames(&after).last().unwrap()));
 }
+
+/// A white picture with black bars of this height above and below.
+fn film(e: &Engine, bar: usize) {
+    let data: Vec<u8> = (0..320 * 180).flat_map(|i| [if (bar..180 - bar).contains(&(i / 320)) { 255 } else { 0 }; 4]).collect();
+    e.push_frame(&Frame { data: &data, width: 320, height: 180, stride: 1280 });
+}
+
+#[test]
+fn a_new_picture_shows_at_once_after_a_long_still() {
+    let (pty, e) = (Pty::new(), engine(PLAIN));
+    e.set_port(Some(pty.path.clone()));
+    e.set_mode(Mode::Screen);
+    film(&e, 90);
+    let still = pty.read_for(2500);
+    assert!((2..=5).contains(&frames(&still).len()), "{} sends for a still picture", frames(&still).len());
+    let mut slowest = Duration::ZERO;
+    for i in 0..5 {
+        pty.read_for(200);
+        let t = Instant::now();
+        film(&e, if i % 2 == 0 { 0 } else { 90 });
+        while e.leds()[40] == if i % 2 == 0 { [0; 3] } else { [85; 3] } {
+            assert!(t.elapsed() < Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        slowest = slowest.max(t.elapsed());
+    }
+    assert!(slowest < Duration::from_millis(25), "{slowest:?}");
+}
+
+#[test]
+fn bars_are_found_in_a_paused_film_and_the_last_picture_wins() {
+    let e = engine(PLAIN);
+    e.set_mode(Mode::Screen);
+    // Faster than bars are looked for, then no more pictures at all.
+    for bar in [0, 0, 0, 0, 30] {
+        film(&e, bar);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(e.leds()[40], [0; 3], "top light over the bar");
+    std::thread::sleep(Duration::from_millis(4000));
+    assert_eq!(e.leds()[40], [85; 3], "top light inside the film");
+    // Another size starts over.
+    let data = vec![255; 640 * 360 * 4];
+    e.push_frame(&Frame { data: &data, width: 640, height: 360, stride: 2560 });
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(e.leds()[..114].iter().all(|c| *c == [85; 3]));
+}

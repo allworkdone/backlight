@@ -84,6 +84,12 @@ impl Smoother {
         }
     }
 
+    /// Whether later ticks would change nothing. Valid right after `tick`.
+    pub fn settled(&self, now: u64) -> bool {
+        let moving = self.cfg.enabled && now < self.since + self.cfg.time_ms as u64;
+        self.delayed.is_empty() && !moving && self.history.len() <= 1
+    }
+
     /// The colours to show now, or `None` if they have not changed.
     pub fn tick(&mut self, now: u64) -> Option<Vec<Rgb>> {
         // Keep one entry older than the window: it was still showing when the window began.
