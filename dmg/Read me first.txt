@@ -10,7 +10,8 @@ Install
 3. Open System Settings, then Privacy & Security. Scroll down to the message
    about Backlight and click Open Anyway.
 4. Follow the setup window. When macOS asks, allow screen recording: Backlight
-   uses it to read the colours on your screen. Nothing leaves your Mac.
+   uses it to read the colours on your screen and, in music mode, to hear the
+   sound your Mac plays. Nothing is saved or leaves your Mac.
 
 Backlight lives in the menu bar, not the Dock. If you use Hyperion, quit it
 first, since only one app can drive the strip.

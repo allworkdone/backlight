@@ -10,7 +10,8 @@ pub const RATE: usize = 48_000;
 pub const WINDOW: usize = 2048;
 const BANDS: usize = 16;
 const LOWEST: f64 = 40.0;
-const HIGHEST: f64 = 16_000.0;
+/// Songs have next to nothing above this, which would leave the top dark.
+const HIGHEST: f64 = 10_000.0;
 /// Bands up to about 180 Hz carry the beat.
 const BASS: usize = 4;
 /// Anything quieter counts as silence, so noise is never turned up.
@@ -89,7 +90,7 @@ impl Listener {
         for (b, &v) in self.bands.iter_mut().zip(&loudness) {
             // Treble is far quieter than bass in most music, so each band is measured
             // against itself, unless it is so faint that it is only spill.
-            b.update(v, loudest * 0.03, 0.25, dt);
+            b.update(v, loudest * 0.015, 0.25, dt);
         }
         let total = loudness.iter().map(|v| v * v).sum::<f64>().sqrt();
         self.overall.update(total, FLOOR, 0.35, dt);
@@ -109,7 +110,8 @@ impl Listener {
                 let p = at * (BANDS - 1) as f64;
                 let (i, k) = ((p as usize).min(BANDS - 2), p - (p as usize).min(BANDS - 2) as f64);
                 let v = self.bands[i].level * (1.0 - k) + self.bands[i + 1].level * k;
-                scale(color(at * 0.8), boost(v))
+                // Evens out the display gamma, which dims middle levels.
+                scale(color(at * 0.8), boost(v).powf(0.6))
             }
             MusicStyle::Pulse => {
                 // The sound itself keeps a glow between beats.
@@ -240,13 +242,13 @@ mod tests {
     #[test]
     fn bass_lights_the_bottom_and_treble_the_top() {
         let mut r = Room::new(MusicStyle::Spectrum);
-        let shown = r.play(400, tone(60.0, 0.5)).pop().unwrap();
+        let shown = r.play(1000, tone(60.0, 0.5)).pop().unwrap();
         let (bottom, top) = r.edges(&shown);
-        assert!(bottom > 60.0 && top < 5.0, "{bottom} {top}");
+        assert!(bottom > 60.0 && top < 20.0, "{bottom} {top}");
         let mut r = Room::new(MusicStyle::Spectrum);
-        let shown = r.play(400, tone(11_000.0, 0.5)).pop().unwrap();
+        let shown = r.play(1000, tone(8_500.0, 0.5)).pop().unwrap();
         let (bottom, top) = r.edges(&shown);
-        assert!(top > 60.0 && bottom < 5.0, "{bottom} {top}");
+        assert!(top > 60.0 && bottom < 20.0, "{bottom} {top}");
     }
 
     #[test]
@@ -266,14 +268,14 @@ mod tests {
     fn volume_does_not_matter() {
         for style in [MusicStyle::Spectrum, MusicStyle::Level] {
             let show = |gain: f64| Room::new(style).play(1000, move |t| gain * mix(t)).pop().unwrap();
-            let near = show(0.8).iter().flatten().zip(show(0.2).iter().flatten()).all(|(a, b)| a.abs_diff(*b) < 8);
+            let near = show(0.8).iter().flatten().zip(show(0.2).iter().flatten()).all(|(a, b)| a.abs_diff(*b) < 12);
             assert!(near, "{style:?}");
         }
     }
 
     /// Loud bass, quieter middle, faint treble: the balance of a real song.
     fn mix(t: f64) -> f64 {
-        tone(60.0, 0.6)(t) + tone(900.0, 0.12)(t) + tone(11_000.0, 0.03)(t)
+        tone(60.0, 0.6)(t) + tone(900.0, 0.12)(t) + tone(6_000.0, 0.03)(t) + tone(8_500.0, 0.03)(t)
     }
 
     #[test]

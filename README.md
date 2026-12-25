@@ -1,7 +1,7 @@
 # Backlight
 
 A Mac menu bar app that makes an Adalight LED strip behind your monitor follow
-the screen. The engine is Rust; the interface is SwiftUI.
+the screen, the music playing on the Mac, an effect or one colour. The engine is Rust; the interface is SwiftUI.
 
 ## Build and run
 

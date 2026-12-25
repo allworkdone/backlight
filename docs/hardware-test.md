@@ -11,3 +11,4 @@ Result column: pass, fail or not run, with the date.
 | 5 | Other USB socket, sleep and wake, lock, monitor unplugged | not run |
 | 6 | Hyperion opened while Backlight runs | not run |
 | 7 | One hour of normal use | not run |
+| 8 | Music mode: each style with a song, then pause it | not run |

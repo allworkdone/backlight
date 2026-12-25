@@ -27,7 +27,7 @@ follows the screen without a browser, a port name, a baud rate or a config file.
 
 ## Non-goals (version 1) [proposed]
 
-Music mode, phone/network control, other LED protocols, multiple
+Microphone input, phone/network control, other LED protocols, multiple
 strips, Windows, HDR tone mapping, App Store release.
 
 ## Anti-goals
@@ -127,6 +127,15 @@ engine, with a speed for each and a colour where the effect has a single one.
 Fire, Matrix and Lights are drawn by code in place of Hyperion's animated
 images. Notify Blue and System Shutdown repeat, and the latter never shuts
 anything down. Flashing effects show a caution.
+
+## Music mode
+
+[user] wants a music mode. [proposed] It follows the sound playing on the Mac,
+recorded with the screen recording permission the app already has. Three styles:
+Spectrum (bass at the bottom, treble at the top), Pulse (the strip beats with
+the bass) and Level (fills with loudness). Levels adapt to the recent loudest
+sound, so volume matters little. Smoothing is skipped, as it blurs the beat.
+Sound is analysed in memory and never stored.
 
 ## Setup window
 
