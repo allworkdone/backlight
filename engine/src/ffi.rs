@@ -159,16 +159,26 @@ pub unsafe extern "C" fn bl_layout_from_marks(
             Ok(l) => l,
             Err(e) => return code(e),
         };
-        let Ok(text) = serde_json::to_string(&l) else { return FAILED };
-        if text.len() + 1 > cap as usize {
-            return FAILED;
-        }
-        unsafe {
-            std::ptr::copy_nonoverlapping(text.as_ptr(), out.cast(), text.len());
-            *out.add(text.len()) = 0;
-        }
-        text.len() as i32
+        unsafe { write_json(&l, out, cap) }
     })
+}
+
+unsafe fn write_json(v: &impl serde::Serialize, out: *mut c_char, cap: u32) -> i32 {
+    let Ok(text) = serde_json::to_string(v) else { return FAILED };
+    if out.is_null() || text.len() + 1 > cap as usize {
+        return FAILED;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(text.as_ptr(), out.cast(), text.len());
+        *out.add(text.len()) = 0;
+    }
+    text.len() as i32
+}
+
+/// Lets the app's tests check that both sides agree on the defaults.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bl_default_config(out: *mut c_char, cap: u32) -> i32 {
+    guard(FAILED, || unsafe { write_json(&Config::default(), out, cap) })
 }
 
 #[cfg(test)]
