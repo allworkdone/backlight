@@ -1,0 +1,10 @@
+//! Turns screen frames into Adalight serial data.
+pub mod adalight;
+pub mod bars;
+pub mod color;
+pub mod config;
+pub mod engine;
+pub mod ffi;
+pub mod layout;
+pub mod sample;
+pub mod smooth;
