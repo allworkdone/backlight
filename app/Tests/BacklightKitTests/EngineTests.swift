@@ -57,3 +57,20 @@ import Testing
     }
     #expect(EffectKind.allCases.count == 41)
 }
+
+@Test func soundLightsTheStrip() async throws {
+    let engine = Engine()
+    for style in Config.MusicStyle.allCases {
+        var c = Config()
+        c.music.style = style
+        try engine.apply(c)
+        engine.setMode(.music)
+        try await Task.sleep(for: .milliseconds(60))
+        let sound = (0..<2048).map { Float(sin(Double($0) * 60 * 2 * .pi / 48_000)) / 2 }
+        sound.withUnsafeBufferPointer { engine.push(sound: $0) }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(engine.leds.contains { max($0.r, $0.g, $0.b) > 40 }, "\(style)")
+        engine.setMode(.off)
+        try await Task.sleep(for: .milliseconds(60))
+    }
+}

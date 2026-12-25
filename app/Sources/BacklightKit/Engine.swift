@@ -17,7 +17,7 @@ public enum EngineError: Error, Equatable {
 public enum EngineMode: Equatable, Sendable {
     case off, screen
     case color(RGB)
-    case effect
+    case effect, music
 }
 
 public enum EngineStatus: Int32, Sendable {
@@ -53,6 +53,7 @@ public final class Engine: @unchecked Sendable {
         case .off: bl_set_mode(raw, 0, 0, 0, 0)
         case .screen: bl_set_mode(raw, 1, 0, 0, 0)
         case .effect: bl_set_mode(raw, 3, 0, 0, 0)
+        case .music: bl_set_mode(raw, 4, 0, 0, 0)
         case .color(let c): bl_set_mode(raw, 2, c.r, c.g, c.b)
         }
     }
@@ -64,6 +65,11 @@ public final class Engine: @unchecked Sendable {
         bl_push_frame(
             raw, base.assumingMemoryBound(to: UInt8.self), UInt32(CVPixelBufferGetWidth(buffer)),
             UInt32(CVPixelBufferGetHeight(buffer)), UInt32(CVPixelBufferGetBytesPerRow(buffer)))
+    }
+
+    /// One channel at 48,000 samples a second, as `ScreenCapture.sound` delivers it.
+    public func push(sound: UnsafeBufferPointer<Float>) {
+        bl_push_audio(raw, sound.baseAddress, UInt32(sound.count))
     }
 
     /// Shows these exact colours until called with `nil`.

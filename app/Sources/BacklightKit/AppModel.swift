@@ -26,7 +26,7 @@ public enum AppState: Equatable, Sendable {
         if i.hyperionRunning { return .portBusy(hyperion: true) }
         if i.engine == .busy { return .portBusy(hyperion: false) }
         if i.engine == .error { return .failed }
-        if i.source == .screen {
+        if i.source == .screen || i.source == .music {
             if !i.allowed { return .needsPermission }
             if !i.hasDisplay { return .displayMissing }
             if i.captureFailed { return .captureFailed }
@@ -60,17 +60,13 @@ public final class AppModel {
     @ObservationIgnored private let finder = ControllerFinder()
     @ObservationIgnored private let capture = ScreenCapture()
     @ObservationIgnored private var captureFailed = false
-    @ObservationIgnored private var captured: CaptureKey?
+    @ObservationIgnored private var captured: Recording?
     @ObservationIgnored private var captureTask: Task<Void, Never>?
     @ObservationIgnored private var pauses: Set<Pause> = []
     @ObservationIgnored private var testing: [RGB]?
     @ObservationIgnored private var applied: Config?
 
     enum Pause { case sleep, screens, lock }
-    private struct CaptureKey: Equatable {
-        var display: Display
-        var capture: Config.Capture
-    }
 
     public init(store: SettingsStore = SettingsStore()) {
         self.store = store
@@ -232,7 +228,9 @@ public final class AppModel {
 
         let controller = controller(for: s)
         let ready = setup != nil || settings.setupDone
-        let display = displays.first { $0.id == s.displayKey }
+        let chosen = displays.first { $0.id == s.displayKey }
+        // Sound does not belong to a display, so any will do.
+        let display = s.source == .music ? chosen ?? displays.first : chosen
         engine.setPort(ready && !hyperionRunning ? controller?.path(preferring: s.portKind) : nil)
 
         var i = AppState.Inputs()
@@ -252,23 +250,30 @@ public final class AppModel {
         let live = setup.map { $0.step == .permission } ?? (ready && s.isOn)
         let awake = pauses.isEmpty
         engine.test(awake ? setup?.pattern ?? testing : nil)
-        let follow = live && awake && s.source == .screen && screenAllowed
-        if live && awake && s.source == .color {
-            engine.setMode(.color(s.fixedColor))
-        } else if live && awake && s.source == .effect {
-            engine.setMode(.effect)
-        } else {
-            engine.setMode(follow && display != nil && !captureFailed ? .screen : .off)
+        let recording: Recording? = display.flatMap {
+            guard live, awake, screenAllowed else { return nil }
+            return switch s.source {
+            case .screen: .picture($0, s.config.capture)
+            case .music: .sound($0)
+            case .color, .effect: nil
+            }
         }
-        follow ? capture(display, s.config.capture) : capture(nil, s.config.capture)
+        let mode: EngineMode = switch s.source {
+        case _ where !live || !awake: .off
+        case .color: .color(s.fixedColor)
+        case .effect: .effect
+        case .screen: recording != nil && !captureFailed ? .screen : .off
+        case .music: recording != nil && !captureFailed ? .music : .off
+        }
+        engine.setMode(mode)
+        record(recording)
     }
 
     private func set<T: Equatable>(_ path: ReferenceWritableKeyPath<AppModel, T>, _ value: T) {
         if self[keyPath: path] != value { self[keyPath: path] = value }
     }
 
-    private func capture(_ display: Display?, _ config: Config.Capture) {
-        let key = display.map { CaptureKey(display: $0, capture: config) }
+    private func record(_ key: Recording?) {
         guard key != captured, let engine else { return }
         captured = key
         let previous = captureTask
@@ -277,7 +282,7 @@ public final class AppModel {
             guard let self, self.captured == key else { return }
             guard let key else { return await capture.stop() }
             do {
-                try await capture.start(display: key.display, capture: key.capture) { engine.push($0) }
+                try await capture.start(key, into: engine)
                 self.captureFailed = false
             } catch {
                 self.captureFailed = true

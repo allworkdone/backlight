@@ -268,6 +268,29 @@ impl Default for Effect {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MusicStyle {
+    Spectrum,
+    Pulse,
+    Level,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Music {
+    pub style: MusicStyle,
+    pub sensitivity: f32,
+    /// Replaces the style's own colours.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
+}
+impl Default for Music {
+    fn default() -> Self {
+        Self { style: MusicStyle::Spectrum, sensitivity: 1.0, color: None }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -278,6 +301,7 @@ pub struct Config {
     pub bars: Bars,
     pub capture: Capture,
     pub effect: Effect,
+    pub music: Music,
 }
 
 fn check(ok: bool, what: &'static str) -> Result<(), ConfigError> {
@@ -327,6 +351,7 @@ impl Config {
         check((1.0..=20.0).contains(&s.decay) && s.delay_ms <= 2048, "smoothing")?;
         check((0.0..=1.0).contains(&self.bars.threshold), "bar threshold")?;
         check((0.1..=5.0).contains(&self.effect.speed), "effect speed")?;
+        check((0.2..=3.0).contains(&self.music.sensitivity), "music sensitivity")?;
         let p = &self.capture;
         check((1..=60).contains(&p.fps) && (64..=1280).contains(&p.width), "capture")?;
         let k = &p.crop;
@@ -358,6 +383,8 @@ mod tests {
             r#"{"color":{"gamma":[2,2]}}"#,
             r#"{"effect":{"speed":0}}"#,
             r#"{"effect":{"kind":"disco"}}"#,
+            r#"{"music":{"sensitivity":0}}"#,
+            r#"{"music":{"style":"disco"}}"#,
             "nonsense",
         ] {
             assert!(Config::parse(bad).is_err(), "{bad}");

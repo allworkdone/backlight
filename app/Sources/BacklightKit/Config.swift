@@ -128,6 +128,15 @@ public struct Config: Codable, Equatable, Sendable {
         public init() {}
     }
 
+    public enum MusicStyle: String, Codable, CaseIterable, Sendable { case spectrum, pulse, level }
+    public struct Music: Codable, Equatable, Sendable {
+        public var style = MusicStyle.spectrum
+        public var sensitivity = 1.0
+        /// Replaces the style's own colours.
+        public var color: RGB?
+        public init() {}
+    }
+
     public var device = Device()
     public var layout = Layout()
     public var color = ColorSettings()
@@ -135,6 +144,7 @@ public struct Config: Codable, Equatable, Sendable {
     public var bars = Bars()
     public var capture = Capture()
     public var effect = Effect()
+    public var music = Music()
     public init() {}
 }
 

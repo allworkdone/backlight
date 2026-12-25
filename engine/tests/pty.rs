@@ -169,3 +169,27 @@ fn effects_reach_the_strip() {
         assert!(frames(&got).iter().any(|f| f[6..9] == want && f[345..348] == want && f[348..351] == [0; 3]));
     }
 }
+
+#[test]
+fn music_reaches_the_strip_and_fades() {
+    let e = engine("{}");
+    let pty = Pty::new();
+    e.set_port(Some(pty.path.clone()));
+    e.set_mode(Mode::Music);
+    std::thread::sleep(Duration::from_millis(100));
+    let lit = |f: &[u8]| f[6..348].iter().any(|&b| b > 40);
+    let (mut heard, mut at) = (vec![], 0);
+    for _ in 0..40 {
+        let s: Vec<f32> = (at..at + 960).map(|i| (i as f32 * 60.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5).collect();
+        at += 960;
+        e.push_audio(&s);
+        heard.extend(pty.read_for(20));
+    }
+    heard.extend(pty.read_for(100));
+    let f = frames(&heard);
+    assert!(f.len() > 15, "only {} pictures", f.len());
+    assert!(lit(f.last().unwrap()) && f.iter().all(|f| f[348..].iter().all(|&b| b == 0)));
+    // No more sound arrives at all.
+    let after = pty.read_for(2500);
+    assert!(!lit(frames(&after).last().unwrap()));
+}

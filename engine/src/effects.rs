@@ -6,7 +6,7 @@ use std::f64::consts::TAU;
 
 const BLACK: Rgb = [0; 3];
 
-fn hsv(h: f64, s: f64, v: f64) -> Rgb {
+pub(crate) fn hsv(h: f64, s: f64, v: f64) -> Rgb {
     let h = h.rem_euclid(1.0) * 6.0;
     let f = h.fract();
     let (p, q, t) = (v * (1.0 - s), v * (1.0 - s * f), v * (1.0 - s * (1.0 - f)));
@@ -35,7 +35,7 @@ fn hue_of(c: Rgb) -> f64 {
     };
     (h / 6.0).rem_euclid(1.0)
 }
-fn scale(c: Rgb, k: f64) -> Rgb {
+pub(crate) fn scale(c: Rgb, k: f64) -> Rgb {
     c.map(|v| (v as f64 * k.clamp(0.0, 1.0)) as u8)
 }
 fn mix(a: Rgb, b: Rgb, k: f64) -> Rgb {

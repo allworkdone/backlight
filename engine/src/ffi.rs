@@ -107,6 +107,7 @@ pub unsafe extern "C" fn bl_set_mode(e: *const Engine, mode: i32, r: u8, g: u8, 
                 1 => Mode::Screen,
                 2 => Mode::Color([r, g, b]),
                 3 => Mode::Effect,
+                4 => Mode::Music,
                 _ => Mode::Off,
             });
         }
@@ -123,6 +124,15 @@ pub unsafe extern "C" fn bl_push_frame(e: *const Engine, bgra: *const u8, w: u32
         }
         let data = unsafe { slice::from_raw_parts(bgra, s * (h - 1) + w * 4) };
         e.push_frame(&Frame { data, width: w, height: h, stride: s });
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bl_push_audio(e: *const Engine, samples: *const f32, count: u32) {
+    guard((), || {
+        if let (Some(e), false) = (unsafe { e.as_ref() }, samples.is_null()) {
+            e.push_audio(unsafe { slice::from_raw_parts(samples, count as usize) });
+        }
     })
 }
 
@@ -228,6 +238,7 @@ mod tests {
             bl_set_port(null(), null());
             bl_set_mode(null(), 1, 0, 0, 0);
             bl_push_frame(null(), null(), 1, 1, 4);
+            bl_push_audio(null(), null(), 1);
             bl_set_test(null(), null(), 1);
             assert_eq!(bl_status(null()), 0);
             assert_eq!(bl_copy_leds(null(), null_mut(), 1), 0);

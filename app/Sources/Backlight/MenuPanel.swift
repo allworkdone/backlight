@@ -41,6 +41,7 @@ struct MenuPanel: View {
                 Text("Screen").tag(BacklightKit.Source.screen)
                 Text("Colour").tag(BacklightKit.Source.color)
                 Text("Effect").tag(BacklightKit.Source.effect)
+                Text("Music").tag(BacklightKit.Source.music)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -50,6 +51,9 @@ struct MenuPanel: View {
             }
             if model.settings.source == .effect {
                 EffectControls()
+            }
+            if model.settings.source == .music {
+                MusicControls()
             }
             LabeledContent("Brightness") {
                 Slider(
@@ -143,10 +147,48 @@ private struct EffectControls: View {
                 }
             }
         }
-        if effect.kind.group == .flashing {
-            Label("This effect flashes. Avoid it around anyone sensitive to flashing lights.", systemImage: "exclamationmark.triangle")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if effect.kind.group == .flashing { FlashingWarning(what: "effect") }
+    }
+}
+
+private struct FlashingWarning: View {
+    let what: String
+    var body: some View {
+        Label("This \(what) flashes. Avoid it around anyone sensitive to flashing lights.", systemImage: "exclamationmark.triangle")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct MusicControls: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let music = model.settings.config.music
+        Picker("Style", selection: model.binding(\.config.music.style)) {
+            Text("Spectrum").tag(Config.MusicStyle.spectrum)
+            Text("Pulse").tag(Config.MusicStyle.pulse)
+            Text("Level").tag(Config.MusicStyle.level)
         }
+        LabeledContent("Sensitivity") {
+            Slider(value: model.binding(\.config.music.sensitivity), in: 0.2...3) { Text("Sensitivity") }
+                .labelsHidden()
+                .accessibilityValue("\(music.sensitivity.formatted(.number.precision(.fractionLength(1)))) times")
+        }
+        Toggle("Use one colour", isOn: Binding {
+            music.color != nil
+        } set: { on in
+            model.update { $0.config.music.color = on ? RGB(0, 120, 255) : nil }
+        })
+        if let color = music.color {
+            ColorPicker("Colour", selection: Binding {
+                Color(color)
+            } set: { c in
+                model.update { $0.config.music.color = RGB(c) }
+            }, supportsOpacity: false)
+        }
+        Text("Follows the sound playing on this Mac. The lights go dark when it is quiet.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if music.style == .pulse { FlashingWarning(what: "style") }
     }
 }
 

@@ -91,6 +91,8 @@ func scratchDefaults() -> UserDefaults {
         #expect(state { $0.captureFailed = true } == .captureFailed)
         #expect(state { $0.allowed = false; $0.captureFailed = true; $0.source = .effect } == .running)
         #expect(state { $0.allowed = false; $0.hasDisplay = false; $0.source = .color } == .running)
+        #expect(state { $0.allowed = false; $0.source = .music } == .needsPermission)
+        #expect(state { $0.captureFailed = true; $0.source = .music } == .captureFailed)
     }
 }
 

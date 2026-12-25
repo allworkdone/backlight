@@ -5,6 +5,7 @@ use crate::color::Adjuster;
 use crate::config::{Config, Rect, Rgb};
 use crate::effects::Player;
 use crate::layout::resolve;
+use crate::music::{Listener, WINDOW};
 use crate::sample::{Area, Frame, sample};
 use crate::smooth::Smoother;
 use serialport::{ClearBuffer, SerialPort, TTYPort};
@@ -16,6 +17,8 @@ use std::time::{Duration, Instant};
 
 const RETRY: Duration = Duration::from_secs(2);
 const WRITE_TIMEOUT: Duration = Duration::from_millis(200);
+/// Music needs quicker steps than the smoothing rate gives.
+const MUSIC_TICK: Duration = Duration::from_millis(15);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -23,6 +26,7 @@ pub enum Mode {
     Screen,
     Color(Rgb),
     Effect,
+    Music,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,6 +53,7 @@ struct State {
     mode: Mode,
     test: Option<Vec<Rgb>>,
     incoming: Option<Owned>,
+    sound: Vec<f32>,
     status: Status,
     leds: Vec<Rgb>,
     stop: bool,
@@ -86,6 +91,7 @@ impl Engine {
                 mode: Mode::Off,
                 test: None,
                 incoming: None,
+                sound: vec![],
                 status: Status::NoPort,
                 leds: vec![],
                 stop: false,
@@ -141,6 +147,16 @@ impl Engine {
         self.shared.lock().incoming = Some(owned);
     }
 
+    /// Sound at `music::RATE`, one channel. Only the newest part is kept.
+    pub fn push_audio(&self, samples: &[f32]) {
+        let mut s = self.shared.lock();
+        if s.mode == Mode::Music {
+            s.sound.extend_from_slice(&samples[samples.len().saturating_sub(WINDOW)..]);
+            let extra = s.sound.len().saturating_sub(WINDOW);
+            s.sound.drain(..extra);
+        }
+    }
+
     pub fn status(&self) -> Status {
         self.shared.lock().status
     }
@@ -179,6 +195,7 @@ struct Worker {
     smoother: Smoother,
     bars: BarDetector,
     effect: Player,
+    music: Listener,
     frame: Option<Owned>,
     shown: Vec<Rgb>,
     unsent: bool,
@@ -202,6 +219,7 @@ impl Worker {
             smoother: Smoother::new(&config.smoothing),
             bars: BarDetector::new(&config.bars),
             effect: Player::new(&config.effect),
+            music: Listener::new(&config.music),
             frame: None,
             shown: vec![],
             unsent: false,
@@ -214,7 +232,7 @@ impl Worker {
 
     fn run(mut self, shared: &Shared) {
         loop {
-            let (mode, test);
+            let (mode, test, sound);
             {
                 let mut s = shared.lock();
                 if s.stop {
@@ -225,7 +243,7 @@ impl Worker {
                 if s.incoming.is_some() {
                     self.frame = s.incoming.take();
                 }
-                (mode, test) = (s.mode, s.test.clone());
+                (mode, test, sound) = (s.mode, s.test.clone(), std::mem::take(&mut s.sound));
                 let config = (s.config_version != self.config_version).then(|| s.config.clone());
                 self.config_version = s.config_version;
                 let port = (s.port_version != self.port_version).then(|| s.port.clone());
@@ -241,7 +259,7 @@ impl Worker {
                 }
             }
 
-            self.compute(mode, test);
+            self.compute(mode, test, &sound);
             let status = self.send();
 
             let mut s = shared.lock();
@@ -253,6 +271,7 @@ impl Worker {
             let changed = s.stop || s.config_version != self.config_version || s.port_version != self.port_version;
             if !changed && s.mode == mode {
                 let tick = Duration::from_millis(1000 / self.config.smoothing.hz as u64);
+                let tick = if mode == Mode::Music { tick.min(MUSIC_TICK) } else { tick };
                 drop(shared.wake.wait_timeout(s, tick));
             }
         }
@@ -270,6 +289,7 @@ impl Worker {
             self.bars = BarDetector::new(&c.bars);
         }
         self.effect.set(&c.effect);
+        self.music.set(&c.music);
         self.adjuster = Adjuster::new(&c.color);
         self.layout = resolve(&c.layout);
         self.unsent = true;
@@ -277,18 +297,14 @@ impl Worker {
     }
 
     /// Works out the colours to show.
-    fn compute(&mut self, mode: Mode, test: Option<Vec<Rgb>>) {
+    fn compute(&mut self, mode: Mode, test: Option<Vec<Rgb>>, sound: &[f32]) {
         let now = self.started.elapsed().as_millis() as u64;
         if test.is_some() || mode != Mode::Effect {
             self.effect.pause();
         }
         if test.is_some() || mode == Mode::Off {
             let leds = test.unwrap_or_else(|| vec![[0; 3]; self.layout.len()]);
-            // Smoothing starts from this picture when the test ends.
-            self.smoother = Smoother::new(&self.config.smoothing);
-            self.smoother.set_target(&leds, now);
-            self.smoother.tick(now);
-            self.show(leds);
+            self.show_now(leds, now);
             return;
         }
         let mut target = vec![];
@@ -300,6 +316,7 @@ impl Worker {
             }
             (Mode::Color(c), _) => target.extend(self.layout.iter().map(|l| l.map_or([0; 3], |_| c))),
             (Mode::Effect, _) => target = self.effect.render(now, &self.layout),
+            (Mode::Music, _) => target = self.music.render(now, sound, &self.layout),
             _ => target.resize(self.layout.len(), [0; 3]),
         }
         self.adjuster.apply(&mut target);
@@ -308,10 +325,23 @@ impl Worker {
                 *t = [0; 3]; // The minimum backlight level must not light these.
             }
         }
+        if mode == Mode::Music {
+            // Smoothing would blur the beat; the listener has its own fade.
+            self.show_now(target, now);
+            return;
+        }
         self.smoother.set_target(&target, now);
         if let Some(leds) = self.smoother.tick(now) {
             self.show(leds);
         }
+    }
+
+    /// Shows a picture without smoothing. Smoothing carries on from it later.
+    fn show_now(&mut self, leds: Vec<Rgb>, now: u64) {
+        self.smoother = Smoother::new(&self.config.smoothing);
+        self.smoother.set_target(&leds, now);
+        self.smoother.tick(now);
+        self.show(leds);
     }
 
     fn show(&mut self, leds: Vec<Rgb>) {

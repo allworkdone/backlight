@@ -14,9 +14,11 @@ int32_t bl_set_config(const BLEngine *_Nullable engine, const char *_Nullable js
 void bl_set_port(const BLEngine *_Nullable engine, const char *_Nullable path);
 // Same result as bl_set_config, without applying it.
 int32_t bl_check_config(const char *_Nullable json);
-// 0 off, 1 screen, 2 colour, 3 effect
+// 0 off, 1 screen, 2 colour, 3 effect, 4 music
 void bl_set_mode(const BLEngine *_Nullable engine, int32_t mode, uint8_t r, uint8_t g, uint8_t b);
 void bl_push_frame(const BLEngine *_Nullable engine, const uint8_t *_Nullable bgra, uint32_t w, uint32_t h, uint32_t stride);
+// Sound for music mode: one channel, 48,000 samples a second.
+void bl_push_audio(const BLEngine *_Nullable engine, const float *_Nullable samples, uint32_t count);
 // Raw colours, three bytes per LED. 0 LEDs ends the test.
 void bl_set_test(const BLEngine *_Nullable engine, const uint8_t *_Nullable rgb, uint32_t leds);
 // 0 no port, 1 connected, 2 busy, 3 error

@@ -2,7 +2,7 @@ import Foundation
 
 /// Which driver's port to use for the controller.
 public enum PortKind: String, Codable, CaseIterable, Sendable { case apple, wch }
-public enum Source: String, Codable, CaseIterable, Sendable { case screen, color, effect }
+public enum Source: String, Codable, CaseIterable, Sendable { case screen, color, effect, music }
 
 public struct AppSettings: Codable, Equatable, Sendable {
     public var config = Config()
