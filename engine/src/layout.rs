@@ -80,6 +80,32 @@ pub struct Marks {
     pub last: u16,
 }
 
+impl Marks {
+    /// The marks that produce `l`, or `None` if an edge has no lights.
+    pub fn of(l: &Layout) -> Option<Self> {
+        let sides = [l.top, l.right, l.bottom, l.left];
+        let slots: Vec<usize> = (0..4).flat_map(|e| std::iter::repeat_n(e, sides[e] as usize)).collect();
+        let gap = l.gap_pos as usize..(l.gap_pos + l.gap_len) as usize;
+        let mut keep: Vec<usize> = (0..slots.len()).filter(|i| !gap.contains(i)).collect();
+        if keep.is_empty() {
+            return None;
+        }
+        let n = keep.len();
+        keep.rotate_left(l.position as usize % n);
+        if l.reverse {
+            keep.reverse();
+        }
+        let led = |edge: usize| {
+            let on = keep.iter().enumerate().filter(|(_, s)| slots[**s] == edge);
+            let first = if l.reverse { on.max_by_key(|x| x.1) } else { on.min_by_key(|x| x.1) };
+            first.map(|x| x.0 as u16)
+        };
+        // The edge that begins at each corner in wiring direction.
+        let [tl, tr, br, bl] = if l.reverse { [3, 0, 1, 2] } else { [0, 1, 2, 3] };
+        Some(Self { tl: led(tl)?, tr: led(tr)?, br: led(br)?, bl: led(bl)?, last: n as u16 - 1 })
+    }
+}
+
 pub fn from_marks(m: Marks, base: &Layout) -> Result<Layout, ConfigError> {
     const BAD: ConfigError = ConfigError::Range("corner order");
     // Corners in screen order, walked in wiring order starting at the lowest index.
@@ -100,10 +126,15 @@ pub fn from_marks(m: Marks, base: &Layout) -> Result<Layout, ConfigError> {
 
     // len[k] is the edge that starts at corner w[k] in wiring direction.
     let head = idx[w[0]];
-    let tail = m.last + 1 - idx[w[3]];
+    let mut tail = m.last + 1 - idx[w[3]];
     let mut len = [0u16; 4];
     for k in 0..3 {
         len[k] = idx[w[k + 1]] - idx[w[k]];
+    }
+    // Lights are evenly spaced, so opposite edges hold about the same number. Many more
+    // means the strip overlaps itself there, and those extra lights stay off.
+    if head + tail > len[1] + (len[1] / 10).max(2) {
+        tail = len[1].saturating_sub(head).max(1);
     }
     len[3] = (head + tail).max(len[1]);
     let gap = len[3] - head - tail;
@@ -192,6 +223,24 @@ mod tests {
         assert_eq!(r.len(), 110);
         assert!((r[109].hmin - 4.0 / 36.0).abs() < 0.001 && r[109].vmax == 1.0);
         assert_eq!((r[0].hmin, r[0].vmax), (0.0, 1.0));
+    }
+
+    #[test]
+    fn overlapping_lights_stay_off() {
+        // Marks from a real setup, where the last mark went past the overlap.
+        let l = marks(21, 56, 78, 1, 145);
+        assert_eq!((l.top, l.right, l.bottom, l.left, l.gap_len), (35, 22, 35, 20, 0));
+        assert_eq!(generate(&l).len(), 112);
+    }
+
+    #[test]
+    fn marks_survive_a_round_trip() {
+        for m in [[21, 57, 78, 0, 113], [39, 75, 96, 18, 113], [57, 21, 0, 78, 113], [21, 57, 78, 0, 109], [60, 24, 3, 81, 113]] {
+            let l = marks(m[0], m[1], m[2], m[3], m[4]);
+            let back = Marks::of(&l).unwrap();
+            assert_eq!([back.tl, back.tr, back.br, back.bl, back.last], m);
+        }
+        assert!(Marks::of(&Layout { left: 0, ..Layout::default() }).is_none());
     }
 
     #[test]

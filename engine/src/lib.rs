@@ -3,6 +3,7 @@ pub mod adalight;
 pub mod bars;
 pub mod color;
 pub mod config;
+pub mod effects;
 pub mod engine;
 pub mod ffi;
 pub mod layout;

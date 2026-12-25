@@ -3,11 +3,13 @@ use crate::adalight::encode;
 use crate::bars::BarDetector;
 use crate::color::Adjuster;
 use crate::config::{Config, Rect, Rgb};
+use crate::effects::Player;
 use crate::layout::resolve;
 use crate::sample::{Area, Frame, sample};
 use crate::smooth::Smoother;
-use serialport::{ClearBuffer, SerialPort};
-use std::io::Write;
+use serialport::{ClearBuffer, SerialPort, TTYPort};
+use std::io::{ErrorKind, Write};
+use std::os::fd::AsRawFd;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -20,6 +22,7 @@ pub enum Mode {
     Off,
     Screen,
     Color(Rgb),
+    Effect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -63,7 +66,7 @@ impl Shared {
 
 pub struct Engine {
     shared: Arc<Shared>,
-    thread: Option<JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Default for Engine {
@@ -94,7 +97,7 @@ impl Engine {
             .name("backlight-engine".into())
             .spawn(move || Worker::new().run(&worker))
             .ok();
-        Self { shared, thread }
+        Self { shared, thread: Mutex::new(thread) }
     }
 
     fn change(&self, f: impl FnOnce(&mut State)) {
@@ -146,15 +149,19 @@ impl Engine {
         self.shared.lock().leds.clone()
     }
 
-    pub fn shutdown(self) {}
+    /// Turns the strip off, lets go of the port and ends the thread. Safe to repeat.
+    pub fn stop(&self) {
+        self.change(|s| s.stop = true);
+        let thread = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(t) = thread {
+            let _ = t.join();
+        }
+    }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        self.change(|s| s.stop = true);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+        self.stop();
     }
 }
 
@@ -163,12 +170,15 @@ struct Worker {
     config_version: u64,
     port_version: u64,
     path: Option<String>,
-    port: Option<Box<dyn SerialPort>>,
+    port: Option<TTYPort>,
     retry_at: Instant,
+    /// Why the port is not open, kept while waiting to try again.
+    failure: Status,
     layout: Vec<Option<Rect>>,
     adjuster: Adjuster,
     smoother: Smoother,
     bars: BarDetector,
+    effect: Player,
     frame: Option<Owned>,
     shown: Vec<Rgb>,
     unsent: bool,
@@ -186,10 +196,12 @@ impl Worker {
             path: None,
             port: None,
             retry_at: Instant::now(),
+            failure: Status::Error,
             layout: vec![],
             adjuster: Adjuster::new(&config.color),
             smoother: Smoother::new(&config.smoothing),
             bars: BarDetector::new(&config.bars),
+            effect: Player::new(&config.effect),
             frame: None,
             shown: vec![],
             unsent: false,
@@ -257,6 +269,7 @@ impl Worker {
         if c.bars != self.config.bars {
             self.bars = BarDetector::new(&c.bars);
         }
+        self.effect.set(&c.effect);
         self.adjuster = Adjuster::new(&c.color);
         self.layout = resolve(&c.layout);
         self.unsent = true;
@@ -266,6 +279,9 @@ impl Worker {
     /// Works out the colours to show.
     fn compute(&mut self, mode: Mode, test: Option<Vec<Rgb>>) {
         let now = self.started.elapsed().as_millis() as u64;
+        if test.is_some() || mode != Mode::Effect {
+            self.effect.pause();
+        }
         if test.is_some() || mode == Mode::Off {
             let leds = test.unwrap_or_else(|| vec![[0; 3]; self.layout.len()]);
             // Smoothing starts from this picture when the test ends.
@@ -283,6 +299,7 @@ impl Worker {
                 sample(&f, area, &self.layout, self.config.color.mapping, &mut target);
             }
             (Mode::Color(c), _) => target.extend(self.layout.iter().map(|l| l.map_or([0; 3], |_| c))),
+            (Mode::Effect, _) => target = self.effect.render(now, &self.layout),
             _ => target.resize(self.layout.len(), [0; 3]),
         }
         self.adjuster.apply(&mut target);
@@ -308,11 +325,13 @@ impl Worker {
         let Some(path) = &self.path else { return Status::NoPort };
         if self.port.is_none() {
             if Instant::now() < self.retry_at {
-                return Status::Error;
+                return self.failure;
             }
-            let open = serialport::new(path, self.config.device.speed).timeout(WRITE_TIMEOUT).open();
+            let open = serialport::new(path, self.config.device.speed).timeout(Duration::from_millis(5)).open_native();
             match open {
                 Ok(p) => {
+                    // A controller that stops reading must never block this thread.
+                    unsafe { libc::fcntl(p.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
                     self.port = Some(p);
                     self.unsent = true;
                     self.sent_at = None;
@@ -320,7 +339,8 @@ impl Worker {
                 Err(e) => {
                     self.retry_at = Instant::now() + RETRY;
                     let busy = e.description.to_lowercase().contains("busy");
-                    return if busy { Status::Busy } else { Status::Error };
+                    self.failure = if busy { Status::Busy } else { Status::Error };
+                    return self.failure;
                 }
             }
         }
@@ -334,6 +354,7 @@ impl Worker {
             if !ok {
                 self.abandon();
                 self.retry_at = Instant::now() + RETRY;
+                self.failure = Status::Error;
                 return Status::Error;
             }
             self.unsent = false;
@@ -345,7 +366,20 @@ impl Worker {
     fn write(&mut self, leds: &[Rgb]) -> bool {
         let d = &self.config.device;
         encode(leds, d.total, d.order, &mut self.buffer);
-        self.port.as_mut().is_some_and(|p| p.write_all(&self.buffer).is_ok())
+        let Some(port) = &mut self.port else { return false };
+        let give_up = Instant::now() + WRITE_TIMEOUT + send_time(self.buffer.len(), d.speed);
+        let mut rest = &self.buffer[..];
+        while !rest.is_empty() {
+            match port.write(rest) {
+                Ok(n) if n > 0 => rest = &rest[n..],
+                Err(e) if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+                    return false;
+                }
+                _ if Instant::now() > give_up => return false,
+                _ => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        true
     }
 
     /// Drops a broken port. Clearing first keeps the close from waiting on unsent data.
@@ -364,14 +398,18 @@ impl Worker {
                 std::thread::sleep(latch.saturating_sub(t.elapsed()).min(Duration::from_millis(100)));
             }
             if self.write(&[]) {
-                // Ten bits per byte, plus some slack for the USB buffer.
-                let bits = self.buffer.len() as u64 * 10_000;
-                let ms = bits / self.config.device.speed.max(9600) as u64 + 20;
-                std::thread::sleep(Duration::from_millis(ms.min(600)));
+                let time = send_time(self.buffer.len(), self.config.device.speed) + Duration::from_millis(20);
+                std::thread::sleep(time);
             }
         }
         self.abandon();
     }
+}
+
+/// Ten bits per byte. Speed 0 is a simulated port.
+fn send_time(bytes: usize, speed: u32) -> Duration {
+    let speed = if speed == 0 { 1_000_000 } else { speed.max(9600) };
+    Duration::from_millis((bytes as u64 * 10_000 / speed as u64).min(600))
 }
 
 fn crop(c: &Config, w: usize, h: usize) -> Area {
@@ -383,5 +421,19 @@ fn crop(c: &Config, w: usize, h: usize) -> Area {
         y,
         w: (w - x).saturating_sub(px(k.right, w)).max(1),
         h: (h - y).saturating_sub(px(k.bottom, h)).max(1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_port_is_reported_until_the_next_try() {
+        let mut w = Worker::new();
+        w.path = Some("/dev/cu.somewhere".into());
+        w.failure = Status::Busy;
+        w.retry_at = Instant::now() + RETRY;
+        assert_eq!(w.send(), Status::Busy);
     }
 }

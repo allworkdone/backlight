@@ -233,6 +233,41 @@ impl Default for Capture {
     }
 }
 
+macro_rules! effects {
+    ($($name:ident),* $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub enum EffectKind { $($name),* }
+        impl EffectKind {
+            pub const ALL: &[EffectKind] = &[$(EffectKind::$name),*];
+        }
+    };
+}
+effects! {
+    RainbowSwirl, RainbowSwirlFast, RainbowMood, DoubleSwirl, AtomicSwirl, Waves,
+    SeaWaves, Plasma, WarmBlobs, ColdBlobs, FullColorBlobs, BlueBlobs,
+    GreenBlobs, RedBlobs, Candle, Fire, Lights, Random,
+    Breath, CinemaBrighten, CinemaDim, KnightRider, Snake, Trails,
+    TrailsColor, Matrix, Traces, Sparks, Collision, PacMan,
+    XMas, PoliceSolid, PoliceSingle, StrobeRed, StrobeWhite, NotifyBlue,
+    LightClock, Flags, Shutdown, LedTest, LedTestSequence,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Effect {
+    pub kind: EffectKind,
+    pub speed: f32,
+    /// Replaces the effect's own colour, for effects that have one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
+}
+impl Default for Effect {
+    fn default() -> Self {
+        Self { kind: EffectKind::RainbowSwirl, speed: 1.0, color: None }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -242,6 +277,7 @@ pub struct Config {
     pub smoothing: Smoothing,
     pub bars: Bars,
     pub capture: Capture,
+    pub effect: Effect,
 }
 
 fn check(ok: bool, what: &'static str) -> Result<(), ConfigError> {
@@ -290,6 +326,7 @@ impl Config {
         check((1..=5000).contains(&s.time_ms) && (1..=200).contains(&s.hz), "smoothing")?;
         check((1.0..=20.0).contains(&s.decay) && s.delay_ms <= 2048, "smoothing")?;
         check((0.0..=1.0).contains(&self.bars.threshold), "bar threshold")?;
+        check((0.1..=5.0).contains(&self.effect.speed), "effect speed")?;
         let p = &self.capture;
         check((1..=60).contains(&p.fps) && (64..=1280).contains(&p.width), "capture")?;
         let k = &p.crop;
@@ -318,6 +355,9 @@ mod tests {
             r#"{"layout":{"overrides":{"3":{"hmin":0.5,"hmax":1.5,"vmin":0,"vmax":1}}}}"#,
             r#"{"layout":{"top":0,"bottom":0,"left":0,"right":0}}"#,
             r#"{"color":{"gamma":[0,2,2]}}"#,
+            r#"{"color":{"gamma":[2,2]}}"#,
+            r#"{"effect":{"speed":0}}"#,
+            r#"{"effect":{"kind":"disco"}}"#,
             "nonsense",
         ] {
             assert!(Config::parse(bad).is_err(), "{bad}");

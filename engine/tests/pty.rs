@@ -77,7 +77,7 @@ fn colour_repeat_off_shutdown() {
     pty.read_for(300);
     let stop = std::thread::spawn(move || {
         let t = Instant::now();
-        e.shutdown();
+        e.stop();
         t.elapsed()
     });
     let got = pty.read_for(800);
@@ -118,7 +118,7 @@ fn stuck_controller_does_not_block() {
     }
     assert!(worst < Duration::from_millis(5), "{worst:?}");
     let t = Instant::now();
-    e.shutdown();
+    e.stop();
     assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
     drop(pty);
 }
@@ -141,4 +141,31 @@ fn newest_frame_wins_and_test_overrides() {
     e.set_test(None);
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(e.leds()[0], [255, 0, 0]);
+}
+
+/// A long strip whose controller stops reading must not hang the app on quit.
+#[test]
+fn long_stuck_strip_still_quits() {
+    let (pty, e) = (Pty::new(), engine(r#"{"device":{"total":2000}}"#));
+    e.set_port(Some(pty.path.clone()));
+    e.set_mode(Mode::Color([255, 0, 0]));
+    std::thread::sleep(Duration::from_millis(500));
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        e.stop();
+        let _ = tx.send(());
+    });
+    assert!(rx.recv_timeout(Duration::from_secs(3)).is_ok(), "still waiting for the strip");
+}
+
+#[test]
+fn effects_reach_the_strip() {
+    let e = engine(r#"{"smoothing":{"enabled":false},"effect":{"kind":"ledTest","speed":5}}"#);
+    let pty = Pty::new();
+    e.set_port(Some(pty.path.clone()));
+    e.set_mode(Mode::Effect);
+    let got = pty.read_for(700);
+    for want in [[255, 0, 0], [0, 255, 0], [0, 0, 255]] {
+        assert!(frames(&got).iter().any(|f| f[6..9] == want && f[345..348] == want && f[348..351] == [0; 3]));
+    }
 }

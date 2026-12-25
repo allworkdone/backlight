@@ -43,6 +43,39 @@ pub unsafe extern "C" fn bl_destroy(e: *mut Engine) {
     }
 }
 
+/// Turns the strip off and ends the engine's work. The handle stays valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bl_stop(e: *const Engine) {
+    guard((), || {
+        if let Some(e) = unsafe { e.as_ref() } {
+            e.stop();
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bl_check_config(json: *const c_char) -> i32 {
+    guard(FAILED, || match unsafe { text(json) }.map(Config::parse) {
+        Some(Ok(_)) => 0,
+        Some(Err(e)) => code(e),
+        None => BAD_JSON,
+    })
+}
+
+/// Writes five marks. Fails if an edge has no lights.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bl_marks_from_layout(json: *const c_char, marks: *mut u16) -> i32 {
+    guard(FAILED, || {
+        let l = match unsafe { layout_from(json) } {
+            Ok(l) => l,
+            Err(c) => return c,
+        };
+        let (Some(m), false) = (Marks::of(&l), marks.is_null()) else { return FAILED };
+        unsafe { slice::from_raw_parts_mut(marks, 5) }.copy_from_slice(&[m.tl, m.tr, m.br, m.bl, m.last]);
+        0
+    })
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bl_set_config(e: *const Engine, json: *const c_char) -> i32 {
     guard(FAILED, || {
@@ -73,6 +106,7 @@ pub unsafe extern "C" fn bl_set_mode(e: *const Engine, mode: i32, r: u8, g: u8, 
             e.set_mode(match mode {
                 1 => Mode::Screen,
                 2 => Mode::Color([r, g, b]),
+                3 => Mode::Effect,
                 _ => Mode::Off,
             });
         }
