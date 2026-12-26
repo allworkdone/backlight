@@ -75,7 +75,7 @@ function Tree($name) {
     } | Set-Content "screens/$name.txt"
 }
 function Page($name) { (Able $name $invoke).Invoke(); Start-Sleep 1; Tree $name; Screen $name }
-function Type($name, $keys) {
+function Keys($name, $keys) {
     $e = Named $name { param($e) $e.Current.IsKeyboardFocusable }
     if (-not $e) { throw "FAILED: nothing called '$name' takes the keyboard" }
     $e.SetFocus()
@@ -88,15 +88,15 @@ Page "Colour"
 (Able "Saturation" $range).SetValue(2)
 Check "a slider changes its setting" ((Saved).config.color.saturation_gain -eq 2)
 Page "Device"
-Type "Lights on the strip" "^a160{ENTER}"
+Keys "Lights on the strip" "^a160{ENTER}"
 Check "a typed number is used" ((Saved).config.device.total -eq 160)
-Type "Lights on the strip" "^a3{ENTER}"
+Keys "Lights on the strip" "^a3{ENTER}"
 Check "a number that does not fit is refused" ((Saved).config.device.total -eq 160)
 Screen "refused"
 Page "Layout"
-Type "Top" "^a40{ENTER}"
+Keys "Top" "^a40{ENTER}"
 Check "the layout follows" ((Saved).config.layout.top -eq 40)
-Type "Lights around the screen" "{RIGHT}{RIGHT}%{DOWN}"
+Keys "Lights around the screen" "{RIGHT}{RIGHT}%{UP}"
 Check "arrow keys pick and move a light" ((Saved).config.layout.overrides.PSObject.Properties.Name -eq "1")
 Screen "used"
 Page "General"
