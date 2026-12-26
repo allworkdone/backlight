@@ -15,7 +15,7 @@ enum Snapshots {
             let model = AppModel(store: SettingsStore(defaults: defaults))
             model.start()
             func shot(_ name: String, _ view: some View, press: (() -> Void)? = nil) async {
-                let host = NSHostingView(rootView: view.environment(model).background(Color(nsColor: .windowBackgroundColor)))
+                let host = NSHostingView(rootView: view.environment(model).environment(Updater(defaults: defaults)).background(Color(nsColor: .windowBackgroundColor)))
                 let window = NSWindow(contentRect: .init(origin: .zero, size: host.fittingSize), styleMask: [.titled], backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

@@ -108,6 +108,7 @@ func percent(_ v: Double) -> String { v.formatted(.percent.precision(.fractionLe
 
 private struct GeneralPane: View {
     @Environment(AppModel.self) private var model
+    @Environment(Updater.self) private var updater
     @Environment(\.openWindow) private var openWindow
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var loginProblem: String?
@@ -126,6 +127,14 @@ private struct GeneralPane: View {
                     ForEach(model.displays) { Text($0.name).tag(Optional($0.id)) }
                 }
                 LabeledContent("Status") { Label(model.state.title, systemImage: model.state.symbol) }
+            }
+            Section {
+                Toggle("Check for updates automatically", isOn: Binding { updater.isAutomatic } set: { updater.isAutomatic = $0 })
+                LabeledContent("Version \(Updater.current)") {
+                    Button("Check Now") { Task { await updater.check() } }
+                        .disabled(updater.state == .checking || updater.state == .installing)
+                }
+                UpdateStatus()
             }
             Section {
                 LabeledContent("Setup") { Button("Run Setup Again…") { openWindow(id: "setup") } }

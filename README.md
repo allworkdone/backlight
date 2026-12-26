@@ -23,8 +23,13 @@ allow screen recording. To keep the app, drag it to Applications.
 
 It runs the tests, builds the disk image, and publishes it as a release tagged
 `v<version>`. Nothing runs on a push. The job runs on a self-hosted runner, so
-that Mac has to be awake and logged in. Keep the repository private while it
-uses one: on a public repository, a stranger's pull request could run code on it.
+that Mac has to be awake and logged in. Workflows from outside pull requests wait
+for approval: read the changes first, because approving runs their code on it.
+
+The app looks for a new release once a day and offers it in the menu bar panel.
+It only installs apps signed with the Backlight Release certificate, kept in
+`~/Library/Application Support/Backlight Signing`. Back that folder up and keep
+it private. Without it, copies already out there can no longer be updated.
 
 ## Hyperion
 

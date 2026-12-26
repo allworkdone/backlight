@@ -19,6 +19,7 @@ struct MenuPanel: View {
                 controls
             }
             status
+            UpdateOffer()
             Divider()
             HStack {
                 Button("Settings…") {

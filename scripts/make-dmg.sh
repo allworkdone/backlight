@@ -1,7 +1,9 @@
 #!/bin/zsh
 # Builds the app and packs it into a disk image to share.
-# Signed without a name by default: an Apple Development signature shows its
-# owner's email address and is not trusted on other Macs anyway.
+# Signed with the Backlight Release certificate if this Mac has it. The updater
+# only installs apps signed with it. Other Macs still ask before the first open.
+# Without it the image is signed without a name, which is fine for a test: an
+# Apple Development signature would show its owner's email address.
 # Needs uv, which fetches dmgbuild to lay out the window.
 # With a Developer ID, set BACKLIGHT_DMG_IDENTITY, then notarize the image.
 set -euo pipefail
@@ -13,10 +15,22 @@ stage=$(mktemp -d); chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
 
 ditto build/Backlight.app "$stage/Backlight.app"
-identity="${BACKLIGHT_DMG_IDENTITY:--}"
-stamp=(--timestamp)
-[[ $identity == - ]] && stamp=(--timestamp=none)
-codesign --force --options runtime $stamp --sign "$identity" "$stage/Backlight.app"
+keys="$HOME/Library/Application Support/Backlight Signing"
+stamp=(--timestamp=none)
+if [[ -n "${BACKLIGHT_DMG_IDENTITY:-}" ]]; then
+    identity="$BACKLIGHT_DMG_IDENTITY"
+    stamp=(--timestamp)
+elif [[ -f "$keys/release.keychain-db" ]]; then
+    identity="Backlight Release"
+    stamp+=(--keychain "$keys/release.keychain-db")
+    security unlock-keychain -p "$(<"$keys/password")" "$keys/release.keychain-db"
+elif [[ -n "${BACKLIGHT_RELEASE:-}" ]]; then
+    echo "The release certificate is missing, so nobody could update to this version." >&2
+    exit 1
+else
+    identity=-
+fi
+codesign --force --options runtime "${stamp[@]}" --sign "$identity" "$stage/Backlight.app"
 codesign --verify --strict "$stage/Backlight.app"
 cp "dmg/Read me first.txt" "$stage/"
 swift dmg/background.swift "$stage"

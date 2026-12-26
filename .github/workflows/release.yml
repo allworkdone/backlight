@@ -14,8 +14,9 @@ jobs:
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
-      # The disk image is signed without a name, so the keychain is not needed.
+      # make-dmg.sh signs again with the release certificate, and stops without it.
       BACKLIGHT_IDENTITY: "-"
+      BACKLIGHT_RELEASE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Find the tools

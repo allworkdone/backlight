@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
+    let updater = Updater()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -13,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
         model.start()
+        updater.schedule()
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         model.isQuitting = true
@@ -28,7 +30,7 @@ struct BacklightApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuPanel().environment(delegate.model)
+            MenuPanel().environment(delegate.model).environment(delegate.updater)
         } label: {
             MenuIcon().environment(delegate.model)
         }
@@ -43,7 +45,7 @@ struct BacklightApp: App {
         .restorationBehavior(.disabled)
 
         Settings {
-            SettingsView().environment(delegate.model).modifier(ForegroundWindow())
+            SettingsView().environment(delegate.model).environment(delegate.updater).modifier(ForegroundWindow())
         }
     }
 }
