@@ -17,8 +17,9 @@ pub enum Base {
     Green,
     Blue,
 }
+#[cfg(test)]
 impl Base {
-    pub const ALL: [Base; 3] = [Base::Red, Base::Green, Base::Blue];
+    const ALL: [Base; 3] = [Base::Red, Base::Green, Base::Blue];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

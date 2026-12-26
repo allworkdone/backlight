@@ -57,3 +57,6 @@ impl Recorder {
         false
     }
 }
+pub fn bring_forward() {}
+pub fn show_other() {}
+pub fn quit_other() {}

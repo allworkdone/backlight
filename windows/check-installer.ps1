@@ -1,0 +1,60 @@
+# Installs the app, uses it and removes it again. For GitHub's machine: it replaces the settings of whoever runs it.
+$ErrorActionPreference = "Stop"
+if (-not $env:CI) { throw "Only for a machine that is thrown away afterwards." }
+Set-Location $PSScriptRoot
+New-Item -ItemType Directory -Force screens | Out-Null
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+
+$setup = (Get-Item target/installer/*.exe).FullName
+$app = "$env:LOCALAPPDATA\Programs\Backlight\Backlight.exe"
+$run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+function Check($what, $ok) { if (-not $ok) { throw "FAILED: $what" }; "ok: $what" }
+function Install { Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait }
+function Running { @(Get-Process Backlight -ErrorAction SilentlyContinue) }
+function Screen($name) {
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    [System.Drawing.Graphics]::FromImage($p).CopyFromScreen(0, 0, 0, 0, $p.Size)
+    $p.Save("$PWD\screens\$name.png")
+}
+
+Install
+Check "installed" (Test-Path $app)
+Start-Process $app
+Start-Sleep 5
+Check "runs" ((Running).Count -eq 1)
+Check "shows its window" ((Running)[0].MainWindowTitle -eq "Backlight")
+Screen "first-start"
+Start-Process $app -Wait
+Check "a second copy ends" ((Running).Count -eq 1)
+Install
+Check "installing again ends the running copy" ((Running).Count -eq 0)
+
+# As if setup had been finished.
+$monitor = (Get-PnpDevice -Class Monitor -Status OK)[0].InstanceId.Replace("\", "#")
+$folder = "$env:APPDATA\Backlight"
+New-Item -ItemType Directory -Force $folder | Out-Null
+@{ setup_done = $true; display = "\\?\$monitor#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}" } | ConvertTo-Json | Set-Content "$folder\settings.json"
+Set-ItemProperty $run Backlight "`"$app`" --hidden"
+Start-Process $app "--hidden"
+Start-Sleep 5
+$p = (Running)[0]
+Check "starts hidden" ($p.MainWindowTitle -eq "")
+Screen "hidden"
+$before = $p.TotalProcessorTime.TotalSeconds
+Start-Sleep 15
+$p.Refresh()
+"Hidden, still screen: {0:N2} % of one core, {1:N1} MB private" -f (($p.TotalProcessorTime.TotalSeconds - $before) / 15 * 100), ($p.PrivateMemorySize64 / 1MB)
+Start-Process $app -Wait
+Start-Sleep 3
+Screen "opened-again"
+$p.Refresh()
+Check "a second start opens the window" ($p.MainWindowTitle -eq "Backlight")
+Start-Process $app "--quit" -Wait
+Check "quits when asked" ((Running).Count -eq 0)
+Start-Process $app "--hidden"
+Start-Sleep 3
+Start-Process "$env:LOCALAPPDATA\Programs\Backlight\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+Start-Sleep 3
+Check "removed" (-not (Test-Path $app) -and (Running).Count -eq 0)
+Check "no longer starts at sign-in" (-not (Get-ItemProperty $run).Backlight)

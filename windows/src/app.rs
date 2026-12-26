@@ -124,11 +124,15 @@ impl App {
         self.refresh();
     }
 
-    /// Runs every second, and after every change.
-    pub fn refresh(&mut self) {
+    /// Finds out what is plugged in. Slower than `refresh`.
+    pub fn look(&mut self) {
         self.displays = platform::displays();
         self.controllers = platform::controllers();
         self.driver_missing = self.controllers.is_empty() && platform::driver_missing();
+    }
+
+    /// Runs every second, and after every change.
+    pub fn refresh(&mut self) {
         update::poll(&mut self.update);
 
         let s = self.setup.as_ref().map_or(&self.settings, |s| &s.draft).clone();

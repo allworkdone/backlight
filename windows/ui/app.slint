@@ -1,1 +1,682 @@
-export component Main inherits Window { }
+import { AboutSlint, Button, ComboBox, LineEdit, Palette, ScrollView, Slider, SpinBox, Switch } from "std-widgets.slint";
+
+export enum Kind { header, note, warning, value, toggle, slider, number, choice, segments, buttons, colour }
+
+/// One line of a page. What it changes is known only to the Rust side.
+export struct Row {
+    kind: Kind,
+    title: string,
+    text: string,
+    value: float,
+    minimum: float,
+    maximum: float,
+    step: float,
+    options: [string],
+    color: color,
+    // For colours: also offers brightness, and starts folded.
+    calibrates: bool,
+    enabled: bool,
+}
+
+export struct Light { x: float, y: float, width: float, height: float, color: color, selected: bool, off: bool }
+
+export global Ui {
+    in-out property <int> page;
+    in property <[Row]> rows;
+    in property <string> problem;
+    callback changed(row: int, value: float);
+    callback coloured(row: int, color: color);
+
+    in property <string> status;
+    in property <string> advice;
+    in property <bool> good;
+
+    in property <[Light]> lights;
+    in property <float> aspect: 1.7778;
+    in property <string> selection;
+    in property <bool> has-selection;
+    in property <bool> selection-off;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <bool> has-manual;
+    in property <[string]> edges: ["", "", "", ""];
+    callback press(x: float, y: float, reach-x: float, reach-y: float, extending: bool);
+    callback drag(x: float, y: float, reach-x: float, reach-y: float);
+    callback release();
+    callback pick(light: int);
+    callback deselect();
+    callback step(by: int, extending: bool);
+    callback nudge(x: float, y: float);
+    callback place(edge: int, percent: string);
+    callback toggle-off();
+    callback reset();
+    callback reset-all();
+    callback travel(back: bool);
+
+    in property <bool> asking;
+    in property <string> question;
+    in property <string> explanation;
+    in property <string> agree;
+    callback answer(yes: bool);
+
+    in property <bool> in-setup;
+    in property <int> setup-step;
+    in property <string> setup-title;
+    in property <string> setup-text;
+    // 0 to 3 mark a corner, 4 the last light, 5 shows the live lights.
+    in property <int> setup-picture: -1;
+    in property <bool> can-continue;
+    callback setup-go(forward: bool);
+    callback setup-cancel();
+}
+
+component Label inherits Text {
+    color: Palette.foreground;
+    vertical-alignment: center;
+    wrap: word-wrap;
+}
+
+component Swatch inherits Rectangle {
+    in property <string> name;
+    in property <color> shade;
+    in property <bool> chosen;
+    callback clicked <=> touch.clicked;
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    border-width: root.chosen || focus.has-focus ? 2px : 0px;
+    border-color: focus.has-focus ? Palette.accent-background : Palette.foreground;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-checked: root.chosen;
+    accessible-action-default => { touch.clicked(); }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return { touch.clicked(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Palette.border;
+        background: root.shade;
+    }
+    touch := TouchArea { mouse-cursor: pointer; }
+}
+
+component Range inherits HorizontalLayout {
+    in property <string> title;
+    in property <float> value;
+    in property <float> maximum: 1;
+    in property <brush> scale;
+    callback moved(value: float);
+    spacing: 12px;
+    changed value => { slider.value = root.value; }
+    Label { text: root.title; width: 80px; }
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        slider := Slider {
+            maximum: root.maximum;
+            step: root.maximum / 100;
+            value: root.value;
+            accessible-label: root.title;
+            changed(v) => { root.moved(v); }
+        }
+        Rectangle { height: 5px; border-radius: 2.5px; background: root.scale; }
+    }
+}
+
+component Colour inherits VerticalLayout {
+    in property <color> color;
+    in property <bool> with-brightness;
+    callback picked(color: color);
+    // Kept here because white and black have no hue, so reading it back would lose it.
+    property <float> hue;
+    property <float> saturation: 1;
+    property <float> brightness: 1;
+    property <[{name: string, shade: color}]> swatches: [
+        { name: "White", shade: rgb(255, 255, 255) }, { name: "Warm white", shade: rgb(255, 180, 107) },
+        { name: "Red", shade: rgb(255, 0, 0) }, { name: "Orange", shade: rgb(255, 128, 0) },
+        { name: "Yellow", shade: rgb(255, 255, 0) }, { name: "Green", shade: rgb(0, 255, 0) },
+        { name: "Blue", shade: rgb(0, 0, 255) }, { name: "Purple", shade: rgb(128, 0, 255) },
+    ];
+    // Only a colour set elsewhere moves the sliders.
+    function follow() {
+        if hsv(root.hue, root.saturation, root.brightness) != root.color {
+            root.brightness = root.color.to-hsv().value;
+            if root.brightness > 0 {
+                root.saturation = root.color.to-hsv().saturation;
+                if root.saturation > 0 { root.hue = root.color.to-hsv().hue; }
+            }
+        }
+    }
+    function pick() { root.picked(hsv(root.hue, root.saturation, root.brightness)); }
+    init => { root.follow(); }
+    changed color => { root.follow(); }
+    spacing: 10px;
+    HorizontalLayout {
+        alignment: space-between;
+        for s in root.swatches: Swatch {
+            name: s.name;
+            shade: s.shade;
+            chosen: s.shade == root.color;
+            clicked => { root.picked(s.shade); }
+        }
+    }
+    Range {
+        title: "Hue";
+        value: root.hue;
+        maximum: 360;
+        scale: @linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+        moved(v) => { root.hue = v; root.pick(); }
+    }
+    Range {
+        title: "Saturation";
+        value: root.saturation;
+        scale: @linear-gradient(90deg, #fff, hsv(root.hue, 1, 1));
+        moved(v) => { root.saturation = v; root.pick(); }
+    }
+    if root.with-brightness: Range {
+        title: "Brightness";
+        value: root.brightness;
+        scale: @linear-gradient(90deg, #000, hsv(root.hue, root.saturation, 1));
+        moved(v) => { root.brightness = v; root.pick(); }
+    }
+}
+
+/// Buttons of which one is chosen.
+component Segments inherits HorizontalLayout {
+    in property <[string]> options;
+    in property <int> current;
+    callback chosen(index: int);
+    spacing: 4px;
+    for o[i] in root.options: Button {
+        text: o;
+        horizontal-stretch: 1;
+        primary: i == root.current;
+        accessible-checked: i == root.current;
+        clicked => { root.chosen(i); }
+    }
+}
+
+component Card inherits Rectangle {
+    background: Palette.alternate-background;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Palette.foreground.with-alpha(0.1);
+}
+
+component Line inherits VerticalLayout {
+    in property <Row> item;
+    in property <int> index;
+    property <bool> open: !root.item.calibrates;
+
+    if root.item.kind == Kind.header: VerticalLayout {
+        padding-top: root.index == 0 ? 0px : 14px;
+        padding-bottom: 2px;
+        Label { text: root.item.title; font-weight: 600; accessible-role: text; }
+    }
+    if root.item.kind == Kind.note: VerticalLayout {
+        padding: 4px;
+        Label { text: root.item.text; font-size: 12px; opacity: 0.75; }
+    }
+    if root.item.kind == Kind.warning: Card {
+        border-color: #d08700;
+        VerticalLayout { padding: 12px; Label { text: root.item.text; } }
+    }
+    if root.item.kind == Kind.segments || (root.item.kind == Kind.buttons && root.item.title == ""): HorizontalLayout {
+        padding-top: 4px;
+        padding-bottom: 4px;
+        if root.item.kind == Kind.segments: Segments {
+            options: root.item.options;
+            current: root.item.value;
+            chosen(i) => { Ui.changed(root.index, i); }
+        }
+        if root.item.kind == Kind.buttons: HorizontalLayout {
+            alignment: root.item.calibrates ? end : center;
+            spacing: 10px;
+            for o[i] in root.item.options: Button {
+                text: o;
+                primary: i == 0 && !root.item.calibrates;
+                enabled: root.item.enabled;
+                clicked => { Ui.changed(root.index, i); }
+            }
+        }
+    }
+    if root.item.kind == Kind.colour: Card {
+        VerticalLayout {
+            padding: 14px;
+            spacing: 12px;
+            if root.item.calibrates: HorizontalLayout {
+                spacing: 12px;
+                Label { text: root.item.title; horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 40px;
+                        height: 20px;
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        background: root.item.color;
+                    }
+                }
+                Button {
+                    text: root.open ? "Done" : "Change";
+                    accessible-label: self.text + " " + root.item.title;
+                    clicked => { root.open = !root.open; }
+                }
+            }
+            if root.open: Colour {
+                color: root.item.color;
+                with-brightness: root.item.calibrates;
+                picked(c) => { Ui.coloured(root.index, c); }
+            }
+        }
+    }
+    if root.item.title != "" && root.item.kind != Kind.header && root.item.kind != Kind.colour: Card {
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 16px;
+            Rectangle { width: 0px; min-height: 32px; }
+            Label { text: root.item.title; horizontal-stretch: 1; opacity: root.item.enabled ? 1 : 0.5; }
+            if root.item.kind == Kind.value: Label { text: root.item.text; opacity: 0.75; horizontal-alignment: right; }
+            if root.item.kind == Kind.toggle: VerticalLayout {
+                alignment: center;
+                property <bool> outside: root.item.value > 0;
+                changed outside => { toggle.checked = self.outside; }
+                toggle := Switch {
+                    checked: root.item.value > 0;
+                    enabled: root.item.enabled;
+                    accessible-label: root.item.title;
+                    toggled => { Ui.changed(root.index, self.checked ? 1 : 0); }
+                }
+            }
+            if root.item.kind == Kind.slider: HorizontalLayout {
+                spacing: 10px;
+                property <float> outside: root.item.value;
+                changed outside => { slider.value = self.outside; }
+                VerticalLayout {
+                    alignment: center;
+                    slider := Slider {
+                        width: 250px;
+                        minimum: root.item.minimum;
+                        maximum: root.item.maximum;
+                        step: root.item.step;
+                        value: root.item.value;
+                        enabled: root.item.enabled;
+                        accessible-label: root.item.title;
+                        changed(v) => { Ui.changed(root.index, v); }
+                    }
+                }
+                Label { text: root.item.text; width: 74px; horizontal-alignment: right; opacity: root.item.enabled ? 1 : 0.5; }
+            }
+            if root.item.kind == Kind.number: VerticalLayout {
+                alignment: center;
+                property <int> outside: root.item.value;
+                changed outside => { number.value = self.outside; }
+                number := SpinBox {
+                    width: 140px;
+                    minimum: root.item.minimum;
+                    maximum: root.item.maximum;
+                    value: root.item.value;
+                    enabled: root.item.enabled;
+                    accessible-label: root.item.title;
+                    edited(v) => { Ui.changed(root.index, v); }
+                }
+            }
+            if root.item.kind == Kind.choice: VerticalLayout {
+                alignment: center;
+                property <int> outside: root.item.value;
+                changed outside => { choice.current-index = self.outside; }
+                choice := ComboBox {
+                    width: 270px;
+                    model: root.item.options;
+                    current-index: root.item.value;
+                    enabled: root.item.enabled;
+                    accessible-label: root.item.title;
+                    selected => { Ui.changed(root.index, self.current-index); }
+                }
+            }
+            if root.item.kind == Kind.buttons: HorizontalLayout {
+                spacing: 8px;
+                for o[i] in root.item.options: VerticalLayout {
+                    alignment: center;
+                    Button { text: o; enabled: root.item.enabled; clicked => { Ui.changed(root.index, i); } }
+                }
+            }
+        }
+    }
+}
+
+component Rows inherits ScrollView {
+    horizontal-scrollbar-policy: always-off;
+    VerticalLayout {
+        alignment: start;
+        spacing: 4px;
+        padding-right: 16px;
+        padding-bottom: 16px;
+        for r[i] in Ui.rows: Line { item: r; index: i; }
+        if Ui.page == 5 && !Ui.in-setup: VerticalLayout {
+            padding-top: 18px;
+            HorizontalLayout { alignment: center; AboutSlint { width: 220px; height: 90px; } }
+        }
+    }
+}
+
+/// The screen with one region per light.
+component Diagram inherits Rectangle {
+    in property <bool> edits;
+    preferred-height: self.width / Ui.aspect;
+    screen := Rectangle {
+        width: min(root.width, root.height * Ui.aspect);
+        height: self.width / Ui.aspect;
+        background: black;
+        border-radius: 6px;
+        border-width: focus.has-focus ? 2px : 1px;
+        border-color: focus.has-focus ? Palette.accent-background : Palette.border;
+        clip: true;
+        for l in Ui.lights: Rectangle {
+            x: l.x * screen.width;
+            y: l.y * screen.height;
+            width: l.width * screen.width;
+            height: l.height * screen.height;
+            visible: !l.off;
+            background: l.color;
+            border-width: 1px;
+            border-color: #80808060;
+        }
+        // Drawn last, so they are never hidden by their neighbours.
+        for l[i] in Ui.lights: Rectangle {
+            x: l.x * screen.width;
+            y: l.y * screen.height;
+            width: l.width * screen.width;
+            height: l.height * screen.height;
+            visible: l.selected;
+            background: Palette.accent-background.with-alpha(0.7);
+            border-width: 2px;
+            border-color: white;
+            accessible-role: button;
+            accessible-label: "Light " + (i + 1) + (l.off ? ", off" : "");
+            accessible-checked: l.selected;
+            accessible-action-default => { Ui.pick(i); }
+            Text { text: i + 1; color: white; font-size: 9px; }
+        }
+        focus := FocusScope {
+            enabled: root.edits;
+            accessible-role: groupbox;
+            accessible-label: "Lights around the screen";
+            key-pressed(e) => {
+                if e.text == Key.Escape { Ui.deselect(); return accept; }
+                if e.modifiers.control && (e.text == "z" || e.text == "Z" || e.text == "y") {
+                    Ui.travel(e.text == "z" && !e.modifiers.shift);
+                    return accept;
+                }
+                if e.text == Key.LeftArrow || e.text == Key.UpArrow {
+                    if e.modifiers.alt {
+                        Ui.nudge(e.text == Key.LeftArrow ? -0.001 : 0, e.text == Key.UpArrow ? -0.001 : 0);
+                    } else {
+                        Ui.step(-1, e.modifiers.shift);
+                    }
+                    return accept;
+                }
+                if e.text == Key.RightArrow || e.text == Key.DownArrow {
+                    if e.modifiers.alt {
+                        Ui.nudge(e.text == Key.RightArrow ? 0.001 : 0, e.text == Key.DownArrow ? 0.001 : 0);
+                    } else {
+                        Ui.step(1, e.modifiers.shift);
+                    }
+                    return accept;
+                }
+                reject
+            }
+            touch := TouchArea {
+                enabled: root.edits;
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                        focus.focus();
+                        Ui.press(self.mouse-x / self.width, self.mouse-y / self.height, 5px / self.width, 5px / self.height, e.modifiers.shift);
+                    }
+                    if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel { Ui.release(); }
+                }
+                moved => {
+                    Ui.drag(self.mouse-x / self.width, self.mouse-y / self.height, 5px / self.width, 5px / self.height);
+                }
+            }
+        }
+    }
+}
+
+/// A number used when typing ends, not while it is typed.
+component EdgeField inherits HorizontalLayout {
+    in property <string> title;
+    in property <int> edge;
+    spacing: 6px;
+    property <string> outside: Ui.edges[root.edge];
+    changed outside => { field.text = root.outside; }
+    function commit() {
+        if field.text != root.outside {
+            Ui.place(root.edge, field.text);
+            field.text = root.outside;
+        }
+    }
+    Label { text: root.title; }
+    field := LineEdit {
+        width: 66px;
+        text: root.outside;
+        enabled: Ui.has-selection;
+        horizontal-alignment: right;
+        accessible-label: root.title + ", percent";
+        accepted => { root.commit(); }
+        changed has-focus => { if !self.has-focus { root.commit(); } }
+    }
+    Label { text: "%"; opacity: 0.75; }
+}
+
+component LayoutTools inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 8px;
+        Label { text: Ui.selection; font-weight: 600; horizontal-stretch: 1; }
+        Button { text: "Undo"; enabled: Ui.can-undo; clicked => { Ui.travel(true); } }
+        Button { text: "Redo"; enabled: Ui.can-redo; clicked => { Ui.travel(false); } }
+        Button { text: "Reset All"; enabled: Ui.has-manual; clicked => { Ui.reset-all(); } }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        for name[i] in ["Left", "Right", "Top", "Bottom"]: EdgeField { title: name; edge: i; }
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: Ui.selection-off ? "Turn On" : "Turn Off"; enabled: Ui.has-selection; clicked => { Ui.toggle-off(); } }
+        Button { text: "Reset"; enabled: Ui.has-selection; clicked => { Ui.reset(); } }
+    }
+}
+
+component Status inherits Card {
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: Ui.good ? #2fa84f : Palette.foreground.with-alpha(0.4);
+            }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Label { text: Ui.status; font-weight: 600; }
+            if Ui.advice != "": Label { text: Ui.advice; opacity: 0.75; }
+        }
+    }
+}
+
+/// A monitor with the corner in question marked.
+component MonitorPicture inherits Rectangle {
+    in property <int> mark;
+    height: 130px;
+    monitor := Rectangle {
+        width: 200px;
+        height: 112px;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: Palette.foreground.with-alpha(0.5);
+        background: Palette.alternate-background;
+    }
+    if root.mark < 4: Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Palette.accent-background;
+        x: monitor.x - 9px + (root.mark == 1 || root.mark == 2 ? monitor.width : 0px);
+        y: monitor.y - 9px + (root.mark >= 2 ? monitor.height : 0px);
+    }
+    if root.mark == 4: Label { text: "Last light"; horizontal-alignment: center; }
+}
+
+component Setup inherits VerticalLayout {
+    padding: 32px;
+    padding-bottom: 20px;
+    spacing: 18px;
+    Label { text: Ui.setup-title; font-size: 24px; font-weight: 600; horizontal-alignment: center; }
+    Label { text: Ui.setup-text; opacity: 0.75; horizontal-alignment: center; }
+    if Ui.setup-picture >= 0 && Ui.setup-picture < 5: MonitorPicture { mark: Ui.setup-picture; }
+    if Ui.setup-picture == 5: Diagram { height: 240px; }
+    Rows { vertical-stretch: 1; }
+    HorizontalLayout {
+        spacing: 8px;
+        Label { text: "Step " + (Ui.setup-step + 1) + " of 4"; opacity: 0.75; horizontal-stretch: 1; }
+        Button { text: "Cancel"; clicked => { Ui.setup-cancel(); } }
+        if Ui.setup-step > 0: Button { text: "Back"; clicked => { Ui.setup-go(false); } }
+        Button {
+            text: Ui.setup-step == 3 ? "Done" : "Continue";
+            primary: true;
+            enabled: Ui.can-continue;
+            clicked => { Ui.setup-go(true); }
+        }
+    }
+}
+
+component SideItem inherits Rectangle {
+    in property <string> title;
+    in property <int> page;
+    property <bool> chosen: Ui.page == root.page;
+    height: 38px;
+    border-radius: 5px;
+    background: root.chosen || touch.has-hover ? Palette.foreground.with-alpha(0.08) : transparent;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Palette.accent-background;
+    accessible-role: tab;
+    accessible-label: root.title;
+    accessible-item-index: root.page;
+    accessible-item-selected: root.chosen;
+    accessible-action-default => { Ui.page = root.page; }
+    if root.chosen: Rectangle { x: 0; width: 3px; height: 16px; border-radius: 1.5px; background: Palette.accent-background; }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return { Ui.page = root.page; return accept; }
+            reject
+        }
+    }
+    HorizontalLayout { padding-left: 14px; Label { text: root.title; font-weight: root.chosen ? 600 : 400; } }
+    touch := TouchArea { clicked => { Ui.page = root.page; } }
+}
+
+export component Main inherits Window {
+    title: "Backlight";
+    icon: @image-url("icon.png");
+    background: Palette.background;
+    default-font-size: 14px;
+    preferred-width: 900px;
+    preferred-height: 720px;
+    min-width: 820px;
+    min-height: 600px;
+    property <[string]> pages: ["Home", "Layout", "Colour", "Capture", "Device", "General"];
+    property <int> shown: Ui.page;
+    callback page-changed();
+    changed shown => { root.page-changed(); }
+    public function use-dark(dark: bool) { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+
+    if Ui.in-setup: Setup { }
+    if !Ui.in-setup: HorizontalLayout {
+        VerticalLayout {
+            width: 180px;
+            padding: 12px;
+            spacing: 4px;
+            alignment: start;
+            accessible-role: tab-list;
+            for p[i] in root.pages: SideItem { title: p; page: i; }
+        }
+        VerticalLayout {
+            padding: 24px;
+            padding-left: 12px;
+            padding-right: 8px;
+            padding-bottom: 0px;
+            spacing: 12px;
+            Label { text: root.pages[Ui.page]; font-size: 26px; font-weight: 600; }
+            if Ui.problem != "": Card {
+                border-color: #d08700;
+                VerticalLayout { padding: 12px; Label { text: Ui.problem; } }
+            }
+            if Ui.page == 0: HorizontalLayout { padding-right: 16px; Status { } }
+            if Ui.page == 0: Diagram { height: 190px; }
+            if Ui.page == 1: Diagram { height: min(root.height * 0.42, 380px); edits: true; }
+            if Ui.page == 1: HorizontalLayout { padding-right: 16px; LayoutTools { } }
+            // A new list for each page, so it starts at the top.
+            for p in [Ui.page]: Rows { vertical-stretch: 1; }
+        }
+    }
+    if Ui.asking: Rectangle {
+        background: #00000080;
+        TouchArea { }
+        ask := FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape { Ui.answer(false); }
+                accept
+            }
+        }
+        Card {
+            width: 420px;
+            height: box.preferred-height;
+            background: Palette.background;
+            box := VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                Label { text: Ui.question; font-size: 18px; font-weight: 600; }
+                Label { text: Ui.explanation; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Button { text: "Cancel"; clicked => { Ui.answer(false); } }
+                    Button { text: Ui.agree; primary: true; clicked => { Ui.answer(true); } }
+                }
+            }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("icon.png");
+    in property <string> status;
+    in property <bool> on;
+    callback open();
+    callback switch();
+    callback quit();
+    tooltip: "Backlight: " + root.status;
+    clicked => { root.open(); }
+    Menu {
+        MenuItem { title: "Open Backlight"; activated => { root.open(); } }
+        MenuItem { title: root.on ? "Turn Lights Off" : "Turn Lights On"; activated => { root.switch(); } }
+        MenuSeparator { }
+        MenuItem { title: "Quit"; activated => { root.quit(); } }
+    }
+}

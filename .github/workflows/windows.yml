@@ -8,12 +8,31 @@ permissions:
 jobs:
   engine:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: engine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Test the engine
-        run: cargo test --release
-        working-directory: engine
+        run: cargo test --release --lib
+      - name: Add two joined serial ports
+        shell: pwsh
+        run: |
+          curl.exe -fsSL -o c.zip https://sourceforge.net/projects/com0com/files/com0com/3.0.0.0/com0com-3.0.0.0-i386-and-x64-signed.zip/download
+          Expand-Archive c.zip c
+          $env:CNC_INSTALL_CNCA0_CNCB0_PORTS = "NO"
+          $env:CNC_INSTALL_COMX_COMX_PORTS = "NO"
+          $setup = Get-ChildItem c -Recurse -Filter *x64*.exe | Select-Object -First 1
+          Start-Process $setup.FullName "/S" -Wait
+          Set-Location "C:\Program Files (x86)\com0com"
+          ./setupc.exe --silent install PortName=COM18 PortName=COM19
+          ./setupc.exe list
+          [System.IO.Ports.SerialPort]::GetPortNames()
+      - name: Send colours through a serial port
+        run: cargo test --release --test com -- --ignored --nocapture
+        env:
+          BACKLIGHT_PORTS: COM18,COM19
 
   app:
     runs-on: windows-latest
@@ -23,12 +42,66 @@ jobs:
         working-directory: windows
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            windows/target
+          key: app-${{ hashFiles('windows/Cargo.lock') }}
       - name: Test the app
         run: cargo test
       - name: Record the real screen
         if: always()
         run: cargo test the_real_screen -- --ignored --nocapture
-      - name: Listen to the real sound
+      - name: Draw every page
         if: always()
-        continue-on-error: true # The machine may have no sound device.
-        run: cargo test listens -- --ignored --nocapture
+        shell: pwsh
+        run: |
+          cargo build
+          New-Item -ItemType Directory pictures
+          $env:BACKLIGHT_PICTURES = "$PWD\pictures"
+          ./target/debug/backlight.exe | Tee-Object pictures/log.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: windows/pictures
+          retention-days: 7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: LABSN/sound-ci-helpers
+          ref: 19599c3a177e6420c061a473b5aa63d1bc73c925
+          path: sound
+      - name: Add a sound card
+        shell: pwsh
+        run: ../sound/windows/setup_sound.ps1
+      - name: Listen to the real sound
+        run: cargo test the_real_sound -- --ignored --nocapture
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            windows/target
+          key: installer-${{ hashFiles('windows/Cargo.lock') }}
+      - name: Build the installer
+        run: ./build.ps1
+      - name: Install, run, reinstall and remove it
+        run: ./check-installer.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: installer
+          path: |
+            windows/target/installer
+            windows/screens
+          retention-days: 7

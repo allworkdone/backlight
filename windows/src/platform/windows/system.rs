@@ -44,3 +44,13 @@ pub fn fetch(url: &str) -> Option<String> {
 pub fn open(link: &str) {
     let _ = Command::new("explorer").arg(link).spawn();
 }
+
+/// Puts the app's window in front of others after it is opened from the tray.
+pub fn bring_forward() {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow};
+    unsafe {
+        if let Ok(window) = FindWindowW(None, w!("Backlight")) {
+            let _ = SetForegroundWindow(window);
+        }
+    }
+}
