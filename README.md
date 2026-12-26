@@ -35,7 +35,8 @@ not work, General, Save Report writes down what is needed to find out why.
 1. Raise both version numbers in `app/Resources/Info.plist` and push to `main`.
 2. On GitHub: Actions, Release, Run workflow. Or `gh workflow run release.yml`.
 
-It runs the tests, builds the disk image, and publishes it as a release tagged
+It builds and tries the Windows installer on a GitHub machine, runs the tests and
+builds the disk image on the Mac, and publishes both as a release tagged
 `v<version>`. Nothing runs on a push. The job runs on a self-hosted runner, so
 that Mac has to be awake and logged in. Workflows from outside pull requests wait
 for approval: read the changes first, because approving runs their code on it.
