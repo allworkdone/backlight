@@ -31,7 +31,8 @@ Install
 Check "installing again ends the running copy" ((Running).Count -eq 0)
 
 # As if setup had been finished.
-$monitor = (Get-PnpDevice -Class Monitor -Status OK)[0].InstanceId.Replace("\", "#")
+$part = (Get-PnpDevice -Class Monitor -Status OK)[0].InstanceId.Split("\")
+$monitor = "$($part[0])#$($part[1])#$($part[2].ToLower())".Replace("uid", "UID")
 $folder = "$env:APPDATA\Backlight"
 New-Item -ItemType Directory -Force $folder | Out-Null
 @{ setup_done = $true; display = "\\?\$monitor#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}" } | ConvertTo-Json | Set-Content "$folder\settings.json"
@@ -40,7 +41,16 @@ Start-Process $app "--hidden"
 Start-Sleep 5
 $p = (Running)[0]
 Check "starts hidden" ($p.MainWindowTitle -eq "")
-Screen "hidden"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$all = [System.Windows.Automation.AutomationElement]::RootElement
+function Named($text) {
+    $all.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { $_.Current.Name -like $text } | Select-Object -First 1
+}
+(Named "Show Hidden Icons").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+Start-Sleep 2
+Screen "tray"
+Check "has an icon beside the clock" (Named "Backlight: *")
 $before = $p.TotalProcessorTime.TotalSeconds
 Start-Sleep 15
 $p.Refresh()
