@@ -17,6 +17,7 @@ jobs:
       - name: Test the engine
         run: cargo test --release --lib
       - name: Add two joined serial ports
+        timeout-minutes: 4
         shell: pwsh
         run: |
           curl.exe -fsSL -o c.zip https://sourceforge.net/projects/com0com/files/com0com/3.0.0.0/com0com-3.0.0.0-i386-and-x64-signed.zip/download
@@ -24,6 +25,16 @@ jobs:
           $env:CNC_INSTALL_CNCA0_CNCB0_PORTS = "NO"
           $env:CNC_INSTALL_COMX_COMX_PORTS = "NO"
           $setup = Get-ChildItem c -Recurse -Filter *x64*.exe | Select-Object -First 1
+          # Trusting its publisher first avoids a question nobody can answer here.
+          7z x $setup.FullName -oparts -y | Out-Null
+          foreach ($f in Get-ChildItem parts -Recurse -Include *.cat, *.sys) {
+            $cert = (Get-AuthenticodeSignature $f.FullName).SignerCertificate
+            "$($f.Name): $($cert.Subject)"
+            if ($cert) {
+              [IO.File]::WriteAllBytes("$PWD\c.cer", $cert.RawData)
+              certutil -addstore TrustedPublisher c.cer | Out-Null
+            }
+          }
           Start-Process $setup.FullName "/S" -Wait
           Set-Location "C:\Program Files (x86)\com0com"
           ./setupc.exe --silent install PortName=COM18 PortName=COM19
