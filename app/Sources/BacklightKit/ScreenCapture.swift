@@ -23,8 +23,8 @@ public final class ScreenCapture {
     private final class Output: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
         let engine: Engine
         let recording: Recording
-        let onStop: @Sendable () -> Void
-        init(engine: Engine, recording: Recording, onStop: @escaping @Sendable () -> Void) {
+        let onStop: @Sendable (ObjectIdentifier) -> Void
+        init(engine: Engine, recording: Recording, onStop: @escaping @Sendable (ObjectIdentifier) -> Void) {
             (self.engine, self.recording, self.onStop) = (engine, recording, onStop)
         }
         func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -39,7 +39,7 @@ public final class ScreenCapture {
             default: break
             }
         }
-        func stream(_ stream: SCStream, didStopWithError error: any Error) { onStop() }
+        func stream(_ stream: SCStream, didStopWithError error: any Error) { onStop(ObjectIdentifier(stream)) }
     }
 
     private var stream: SCStream?
@@ -78,17 +78,23 @@ public final class ScreenCapture {
         c.colorSpaceName = CGColorSpace.sRGB
         c.showsCursor = false
         c.queueDepth = 3
-        let output = Output(engine: engine, recording: recording) { [weak self] in
+        let output = Output(engine: engine, recording: recording) { [weak self] ended in
             Task { @MainActor in
-                self?.stream = nil
-                self?.onStop?()
+                // Word of an older recording ending can arrive after a new one has started.
+                guard let self, let current = self.stream, ObjectIdentifier(current) == ended else { return }
+                self.stream = nil
+                self.onStop?()
             }
         }
         let s = SCStream(filter: SCContentFilter(display: target, excludingWindows: []), configuration: c, delegate: output)
         try s.addStreamOutput(output, type: .screen, sampleHandlerQueue: queue)
         if case .sound = recording { try s.addStreamOutput(output, type: .audio, sampleHandlerQueue: queue) }
-        try await s.startCapture()
+        // Known before it starts, so that an ending right away is noticed too.
         (stream, self.output) = (s, output)
+        do { try await s.startCapture() } catch {
+            (stream, self.output) = (nil, nil)
+            throw error
+        }
     }
 
     public func stop() async {

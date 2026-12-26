@@ -5,6 +5,8 @@ public enum AppState: Equatable, Sendable {
     case needsSetup, off, running, notConnected
     case portBusy(hyperion: Bool)
     case displayMissing, needsPermission, captureFailed, failed
+    /// Waiting for a display or a recording that is expected any moment.
+    case starting
 
     public struct Inputs {
         public var setupDone = true
@@ -16,6 +18,8 @@ public enum AppState: Equatable, Sendable {
         public var allowed = true
         public var hasDisplay = true
         public var captureFailed = false
+        /// Whether trouble with the display or the recording has lasted long enough to report.
+        public var settled = true
         public init() {}
     }
 
@@ -27,11 +31,24 @@ public enum AppState: Equatable, Sendable {
         if i.engine == .busy { return .portBusy(hyperion: false) }
         if i.engine == .error { return .failed }
         if i.source == .screen || i.source == .music {
+            if !i.settled, !i.allowed || !i.hasDisplay || i.captureFailed { return .starting }
             if !i.allowed { return .needsPermission }
             if !i.hasDisplay { return .displayMissing }
             if i.captureFailed { return .captureFailed }
         }
         return .running
+    }
+}
+
+/// Tells trouble that lasts from the few seconds macOS needs after a display is connected or woken.
+struct Trouble {
+    private var since: ContinuousClock.Instant?
+
+    mutating func hasLasted(_ present: Bool, now: ContinuousClock.Instant = .now) -> Bool {
+        guard present else { since = nil; return false }
+        let start = since ?? now
+        since = start
+        return now - start >= .seconds(5)
     }
 }
 
@@ -62,6 +79,7 @@ public final class AppModel {
     @ObservationIgnored private let finder = ControllerFinder()
     @ObservationIgnored private let capture = ScreenCapture()
     @ObservationIgnored private var captureFailed = false
+    @ObservationIgnored private var trouble = Trouble()
     @ObservationIgnored private var captured: Recording?
     @ObservationIgnored private var captureTask: Task<Void, Never>?
     @ObservationIgnored private var pauses: Set<Pause> = []
@@ -92,8 +110,7 @@ public final class AppModel {
                 self?.refresh()
             }
         }
-        displays = Display.all()
-        observe(.default, NSApplication.didChangeScreenParametersNotification) { $0.displays = Display.all() }
+        observe(.default, NSApplication.didChangeScreenParametersNotification) { _ in }
         let w = NSWorkspace.shared.notificationCenter
         observe(w, NSWorkspace.didLaunchApplicationNotification) { _ in }
         observe(w, NSWorkspace.didTerminateApplicationNotification) { _ in }
@@ -229,6 +246,8 @@ public final class AppModel {
         let s = setup?.draft ?? settings
         set(\.hyperionRunning, HyperionConflict.isRunning)
         if !screenAllowed { set(\.screenAllowed, ScreenCapture.isAllowed) }
+        // Read every time: the list can still be incomplete when macOS announces a change.
+        set(\.displays, Display.all())
 
         var config = engineConfig(s.config)
         // Until the corners are set, the old layout may not fit the strip being set up.
@@ -253,11 +272,12 @@ public final class AppModel {
         i.allowed = screenAllowed
         i.hasDisplay = display != nil
         i.captureFailed = captureFailed
-        set(\.state, AppState.resolve(i))
 
         // Finishing setup shows the live picture before anything is saved.
         let live = setup.map { $0.step == .permission } ?? (ready && s.isOn)
         let awake = pauses.isEmpty
+        i.settled = trouble.hasLasted(live && awake && (!i.allowed || !i.hasDisplay || captureFailed))
+        set(\.state, AppState.resolve(i))
         engine.test(awake ? setup?.pattern ?? testing : nil)
         let recording: Recording? = display.flatMap {
             guard live, awake, screenAllowed else { return nil }
@@ -289,11 +309,17 @@ public final class AppModel {
         captureTask = Task { [weak self, capture] in
             await previous?.value
             guard let self, self.captured == key else { return }
-            guard let key else { return await capture.stop() }
+            guard let key else {
+                // Nothing to record, so an earlier failure no longer matters.
+                self.captureFailed = false
+                return await capture.stop()
+            }
             do {
                 try await capture.start(key, into: engine)
                 self.captureFailed = false
             } catch {
+                // The display may have gone while this was starting.
+                guard self.captured == key else { return }
                 self.captureFailed = true
                 try? await Task.sleep(for: .seconds(2))
                 if self.captured == key { self.captured = nil }

@@ -97,6 +97,10 @@ struct MenuPanel: View {
                 .buttonStyle(.borderedProminent)
             case .portBusy(hyperion: true):
                 QuitHyperionButton()
+            case .displayMissing:
+                ForEach(model.displays) { display in
+                    Button("Use \(display.name)") { model.update { $0.displayKey = display.id } }
+                }
             case .needsPermission, .captureFailed:
                 Button("Open System Settings") { SystemSettings.openScreenRecording() }
             default:

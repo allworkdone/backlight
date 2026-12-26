@@ -195,3 +195,27 @@ func scratchDefaults() -> UserDefaults {
         #expect(SettingsStore(defaults: d).setupDraft == nil)
     }
 }
+
+/// Displays come and go for a moment after connecting or waking. That is not a fault to report.
+@Test func shortTroubleIsNotReported() {
+    var i = AppState.Inputs()
+    i.settled = false
+    i.hasDisplay = false
+    #expect(AppState.resolve(i) == .starting)
+    i.hasDisplay = true
+    i.captureFailed = true
+    #expect(AppState.resolve(i) == .starting)
+    i.allowed = false
+    #expect(AppState.resolve(i) == .starting)
+    i.source = .color
+    #expect(AppState.resolve(i) == .running)
+}
+
+@Test func troubleIsReportedOnceItLasts() {
+    var trouble = Trouble()
+    let start = ContinuousClock.now
+    // Getting better, even briefly, starts the wait again.
+    let steps = [(true, 0), (true, 4), (true, 6), (false, 7), (true, 8), (true, 12), (true, 13)]
+    let lasted = steps.map { trouble.hasLasted($0.0, now: start + .seconds($0.1)) }
+    #expect(lasted == [false, false, true, false, false, false, true])
+}
