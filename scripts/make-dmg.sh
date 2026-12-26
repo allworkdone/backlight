@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Packs build/Backlight.app (run build-app.sh first) into a disk image to share.
+# Builds the app and packs it into a disk image to share.
 # Signed without a name by default: an Apple Development signature shows its
 # owner's email address and is not trusted on other Macs anyway.
 # Needs uv, which fetches dmgbuild to lay out the window.
@@ -8,6 +8,7 @@ set -euo pipefail
 cd "${0:A:h}/.."
 version=$(plutil -extract CFBundleShortVersionString raw app/Resources/Info.plist)
 dmg="build/Backlight-$version.dmg"
+scripts/build-app.sh >/dev/null
 stage=$(mktemp -d); chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
 

@@ -1,0 +1,38 @@
+# Started by hand only. Tests, builds and publishes the version in Info.plist.
+name: Release
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64, backlight]
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # The disk image is signed without a name, so the keychain is not needed.
+      BACKLIGHT_IDENTITY: "-"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Find the tools
+        run: |
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Read the version
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw app/Resources/Info.plist)
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+            echo "::error::v$version is already released. Raise the version in app/Resources/Info.plist."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Test
+        run: scripts/test.sh
+      - name: Build the disk image
+        run: scripts/make-dmg.sh
+      - name: Publish
+        run: gh release create "v$VERSION" "build/Backlight-$VERSION.dmg" --target "$GITHUB_SHA" --title "Backlight $VERSION" --generate-notes
