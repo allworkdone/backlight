@@ -6,7 +6,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  engine:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -14,3 +14,21 @@ jobs:
       - name: Test the engine
         run: cargo test --release
         working-directory: engine
+
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the app
+        run: cargo test
+      - name: Record the real screen
+        if: always()
+        run: cargo test the_real_screen -- --ignored --nocapture
+      - name: Listen to the real sound
+        if: always()
+        continue-on-error: true # The machine may have no sound device.
+        run: cargo test listens -- --ignored --nocapture
