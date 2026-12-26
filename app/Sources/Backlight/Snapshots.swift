@@ -14,8 +14,9 @@ enum Snapshots {
             defaults.removePersistentDomain(forName: "dev.allworkdone.backlight.shots")
             let model = AppModel(store: SettingsStore(defaults: defaults))
             model.start()
+            var updates = Updater.State.idle
             func shot(_ name: String, _ view: some View, press: (() -> Void)? = nil) async {
-                let host = NSHostingView(rootView: view.environment(model).environment(Updater(defaults: defaults)).background(Color(nsColor: .windowBackgroundColor)))
+                let host = NSHostingView(rootView: view.environment(model).environment(Updater(defaults: defaults, state: updates)).background(Color(nsColor: .windowBackgroundColor)))
                 let window = NSWindow(contentRect: .init(origin: .zero, size: host.fittingSize), styleMask: [.titled], backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -55,6 +56,14 @@ enum Snapshots {
             await shot("panel-effect", MenuPanel())
             model.update { $0.source = .music; $0.config.music.style = .pulse }
             await shot("panel-music", MenuPanel())
+            let release = #"{"tag_name":"v9.9.9","assets":[]}"#
+            if let found = try? JSONDecoder().decode(Updater.Release.self, from: Data(release.utf8)) {
+                for (name, state) in [("found", Updater.State.available(found)), ("installing", .installing), ("failed", .failed("The update could not be installed. Download it and replace Backlight by hand."))] {
+                    updates = state
+                    await shot("update-\(name)", MenuPanel())
+                }
+                updates = .upToDate
+            }
             for pane in SettingsView.Pane.allCases {
                 await shot("settings-\(pane.rawValue)", SettingsView(pane: pane))
             }

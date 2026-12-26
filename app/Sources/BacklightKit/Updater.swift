@@ -44,8 +44,9 @@ public final class Updater {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var timer: Task<Void, Never>?
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard, state: State = .idle) {
         self.defaults = defaults
+        self.state = state
         isAutomatic = defaults.object(forKey: Self.key) as? Bool ?? true
     }
 

@@ -11,7 +11,10 @@ Install
    about Backlight and click Open Anyway.
 4. Follow the setup window. When macOS asks, allow screen recording: Backlight
    uses it to read the colours on your screen and, in music mode, to hear the
-   sound your Mac plays. Nothing is saved or leaves your Mac.
+   sound your Mac plays. None of that is saved or leaves your Mac.
+
+Once a day Backlight asks GitHub whether there is a new version, and offers it
+in its menu. You can turn that off in Settings, under General.
 
 Backlight lives in the menu bar, not the Dock. If you use Hyperion, quit it
 first, since only one app can drive the strip.
