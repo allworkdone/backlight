@@ -42,11 +42,18 @@ $p = (Running)[0]
 Check "starts hidden" ($p.MainWindowTitle -eq "")
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $all = [System.Windows.Automation.AutomationElement]::RootElement
-function Named($text) {
+function Named($text, $fits = { $true }) {
     $all.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition) |
-        Where-Object { $_.Current.Name -like $text } | Select-Object -First 1
+        Where-Object { $_.Current.Name -like $text -and (& $fits $_) } | Select-Object -First 1
 }
-(Named "Show Hidden Icons").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+# A label and its control share a name, so ask for the one that can do it.
+function Able($text, $pattern) {
+    $e = Named $text { param($e) $e.GetSupportedPatterns() -contains $pattern::Pattern }
+    if (-not $e) { throw "FAILED: nothing called '$text' offers $pattern" }
+    $e.GetCurrentPattern($pattern::Pattern)
+}
+$invoke, $range, $toggle = [System.Windows.Automation.InvokePattern], [System.Windows.Automation.RangeValuePattern], [System.Windows.Automation.TogglePattern]
+(Able "Show Hidden Icons" $invoke).Invoke()
 Start-Sleep 2
 Screen "tray"
 Check "has an icon beside the clock" (Named "Backlight: *")
@@ -61,26 +68,39 @@ $p.Refresh()
 Check "a second start opens the window" ($p.MainWindowTitle -eq "Backlight")
 
 # Use it like a person would.
-function Click($name) { (Named $name).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1 }
-function Type($name, $keys) { (Named $name).SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep 1 }
+function Tree($name) {
+    $window = Named "Backlight" { param($e) $e.Current.ProcessId -eq $p.Id }
+    $window.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
+        "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)' focusable=$($_.Current.IsKeyboardFocusable) $($_.GetSupportedPatterns().ProgrammaticName)"
+    } | Set-Content "screens/$name.txt"
+}
+function Page($name) { (Able $name $invoke).Invoke(); Start-Sleep 1; Tree $name; Screen $name }
+function Type($name, $keys) {
+    $e = Named $name { param($e) $e.Current.IsKeyboardFocusable }
+    if (-not $e) { throw "FAILED: nothing called '$name' takes the keyboard" }
+    $e.SetFocus()
+    Start-Sleep -Milliseconds 300
+    [System.Windows.Forms.SendKeys]::SendWait($keys)
+    Start-Sleep 1
+}
 function Saved { Start-Sleep 2; Get-Content "$folder\settings.json" -Raw | ConvertFrom-Json }
-Click "Colour"   # The page.
-(Named "Saturation").GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(2)
+Page "Colour"
+(Able "Saturation" $range).SetValue(2)
 Check "a slider changes its setting" ((Saved).config.color.saturation_gain -eq 2)
-Click "Device"
+Page "Device"
 Type "Lights on the strip" "^a160{ENTER}"
 Check "a typed number is used" ((Saved).config.device.total -eq 160)
 Type "Lights on the strip" "^a3{ENTER}"
 Check "a number that does not fit is refused" ((Saved).config.device.total -eq 160)
 Screen "refused"
-Click "Layout"
+Page "Layout"
 Type "Top" "^a40{ENTER}"
 Check "the layout follows" ((Saved).config.layout.top -eq 40)
 Type "Lights around the screen" "{RIGHT}{RIGHT}%{DOWN}"
 Check "arrow keys pick and move a light" ((Saved).config.layout.overrides.PSObject.Properties.Name -eq "1")
 Screen "used"
-Click "General"
-(Named "Start when I sign in").GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+Page "General"
+(Able "Start when I sign in" $toggle).Toggle()
 Start-Sleep 1
 Check "starts at sign-in when asked" ((Get-ItemProperty $run).Backlight -eq "`"$app`" --hidden")
 
