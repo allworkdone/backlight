@@ -231,12 +231,14 @@ component NumberField inherits HorizontalLayout {
     }
     Button {
         text: "−";
+        width: 36px;
         enabled: root.enabled && root.value > root.minimum;
         accessible-label: root.title + ", one less";
         clicked => { root.set(root.value - 1); }
     }
     Button {
         text: "+";
+        width: 36px;
         enabled: root.enabled && root.value < root.maximum;
         accessible-label: root.title + ", one more";
         clicked => { root.set(root.value + 1); }
@@ -525,6 +527,8 @@ component LayoutTools inherits VerticalLayout {
     HorizontalLayout {
         spacing: 8px;
         Label { text: Ui.selection; font-weight: 600; horizontal-stretch: 1; }
+        Button { text: Ui.selection-off ? "Turn On" : "Turn Off"; enabled: Ui.has-selection; clicked => { Ui.toggle-off(); } }
+        Button { text: "Reset"; enabled: Ui.has-selection; clicked => { Ui.reset(); } }
         Button { text: "Undo"; enabled: Ui.can-undo; clicked => { Ui.travel(true); } }
         Button { text: "Redo"; enabled: Ui.can-redo; clicked => { Ui.travel(false); } }
         Button { text: "Reset All"; enabled: Ui.has-manual; clicked => { Ui.reset-all(); } }
@@ -533,8 +537,6 @@ component LayoutTools inherits VerticalLayout {
         spacing: 12px;
         for name[i] in ["Left", "Right", "Top", "Bottom"]: EdgeField { title: name; edge: i; }
         Rectangle { horizontal-stretch: 1; }
-        Button { text: Ui.selection-off ? "Turn On" : "Turn Off"; enabled: Ui.has-selection; clicked => { Ui.toggle-off(); } }
-        Button { text: "Reset"; enabled: Ui.has-selection; clicked => { Ui.reset(); } }
     }
 }
 

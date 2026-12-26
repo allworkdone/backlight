@@ -36,7 +36,6 @@ $monitor = "$($part[0])#$($part[1])#$($part[2].ToLower())".Replace("uid", "UID")
 $folder = "$env:APPDATA\Backlight"
 New-Item -ItemType Directory -Force $folder | Out-Null
 @{ setup_done = $true; display = "\\?\$monitor#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}" } | ConvertTo-Json | Set-Content "$folder\settings.json"
-Set-ItemProperty $run Backlight "`"$app`" --hidden"
 Start-Process $app "--hidden"
 Start-Sleep 5
 $p = (Running)[0]
@@ -80,6 +79,10 @@ Check "the layout follows" ((Saved).config.layout.top -eq 40)
 Type "Lights around the screen" "{RIGHT}{RIGHT}%{DOWN}"
 Check "arrow keys pick and move a light" ((Saved).config.layout.overrides.PSObject.Properties.Name -eq "1")
 Screen "used"
+Click "General"
+(Named "Start when I sign in").GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+Start-Sleep 1
+Check "starts at sign-in when asked" ((Get-ItemProperty $run).Backlight -eq "`"$app`" --hidden")
 
 Start-Process $app "--quit" -Wait
 Check "quits when asked" ((Running).Count -eq 0)
