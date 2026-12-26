@@ -16,6 +16,20 @@ Needs macOS 26 or later on Apple Silicon, Xcode and Rust.
 Setup opens on first launch: connect, check the lights, line up the corners,
 allow screen recording. To keep the app, drag it to Applications.
 
+## Windows (experimental)
+
+`windows/` is the same app for Windows 10 and 11 on 64-bit PCs: the same engine,
+effects, music mode, layout editor and settings, with an interface in Slint. It
+has been checked on GitHub's Windows machines, not yet with a real strip.
+
+    pwsh windows/build.ps1      # on Windows, with Rust, Python and Inno Setup 6
+    cd windows && cargo test    # its logic also runs on a Mac, without real ports
+
+`gh workflow run windows.yml --ref <branch>` tests it on a Windows machine and
+leaves the installer and pictures of every page with the run. The installer is
+not signed, so Windows warns about it: More info, Run anyway. If something does
+not work, General, Save Report writes down what is needed to find out why.
+
 ## Releasing
 
 1. Raise both version numbers in `app/Resources/Info.plist` and push to `main`.

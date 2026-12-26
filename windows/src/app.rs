@@ -170,6 +170,7 @@ impl App {
         let capture_failed = self.recorder.as_ref().is_some_and(|r| r.1.failed());
 
         let no_display = s.source == Source::Screen && display.is_none();
+        let settled = self.trouble.has_lasted(live && (no_display || capture_failed), Instant::now());
         let inputs = Inputs {
             setup_done: self.settings.setup_done,
             is_on: s.is_on,
@@ -179,7 +180,7 @@ impl App {
             engine: self.link,
             has_display: display.is_some(),
             capture_failed,
-            settled: self.trouble.has_lasted(live && (no_display || capture_failed), Instant::now()),
+            settled,
         };
         self.state = State::resolve(&inputs);
 
@@ -189,9 +190,10 @@ impl App {
             _ if !live => Mode::Off,
             Source::Color => Mode::Color(s.fixed_color),
             Source::Effect => Mode::Effect,
-            Source::Screen if !no_display && !capture_failed => Mode::Screen,
-            Source::Music if !capture_failed => Mode::Music,
-            _ => Mode::Off,
+            // Short trouble, such as a new resolution, keeps the last colours.
+            _ if settled => Mode::Off,
+            Source::Screen => Mode::Screen,
+            Source::Music => Mode::Music,
         });
     }
 

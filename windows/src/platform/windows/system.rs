@@ -49,7 +49,8 @@ pub fn open(link: &str) {
 pub fn bring_forward() {
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow};
     unsafe {
-        if let Ok(window) = FindWindowW(None, w!("Backlight")) {
+        // The class keeps it from finding a folder with the same name.
+        if let Ok(window) = FindWindowW(w!("Window Class"), w!("Backlight")) {
             let _ = SetForegroundWindow(window);
         }
     }
