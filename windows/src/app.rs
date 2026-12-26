@@ -159,7 +159,10 @@ impl App {
         let live = awake && step.map_or(ready && s.is_on, |s| s == Step::Done);
         let wanted = match s.source {
             _ if !live => None,
-            Source::Screen => display.clone().map(|d| Recording::Picture(d, s.config.capture.clone())),
+            Source::Screen => display.clone().map(|display| {
+                let c = &s.config.capture;
+                Recording::Picture { display, fps: c.fps, width: c.width }
+            }),
             Source::Music => Some(Recording::Sound),
             _ => None,
         };

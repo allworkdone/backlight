@@ -451,7 +451,7 @@ impl Shell {
         let (lines, acts): (Vec<Line>, Vec<Act>) = items.into_iter().map(|i| (i.line, i.act)).unzip();
         *self.acts.borrow_mut() = acts;
         let mut old = self.lines.borrow_mut();
-        let same = |a: &Line, b: &Line| (a.kind, &a.title, &a.options, a.range) == (b.kind, &b.title, &b.options, b.range);
+        let same = |a: &Line, b: &Line| (a.kind, &a.title, &a.options) == (b.kind, &b.title, &b.options);
         let fits = old.len() == lines.len() && old.iter().zip(&lines).all(|(a, b)| same(a, b));
         if self.stale.take() || !fits {
             let rows = Rc::new(VecModel::from_iter(lines.iter().map(|l| row(l, None))));

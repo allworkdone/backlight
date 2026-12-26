@@ -1,6 +1,5 @@
 //! Everything that depends on the operating system. The stub only exists to draw
 //! the interface and run tests on other systems; it never touches real hardware.
-use backlight_engine::config::Capture;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Display {
@@ -20,7 +19,7 @@ pub struct Controller {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Recording {
-    Picture(Display, Capture),
+    Picture { display: Display, fps: u32, width: u32 },
     /// Whatever the PC plays.
     Sound,
 }

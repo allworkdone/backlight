@@ -60,6 +60,27 @@ Start-Sleep 3
 Screen "opened-again"
 $p.Refresh()
 Check "a second start opens the window" ($p.MainWindowTitle -eq "Backlight")
+
+# Use it like a person would.
+function Click($name) { (Named $name).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1 }
+function Type($name, $keys) { (Named $name).SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep 1 }
+function Saved { Start-Sleep 2; Get-Content "$folder\settings.json" -Raw | ConvertFrom-Json }
+Click "Colour"   # The page.
+(Named "Saturation").GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(2)
+Check "a slider changes its setting" ((Saved).config.color.saturation_gain -eq 2)
+Click "Device"
+Type "Lights on the strip" "^a160{ENTER}"
+Check "a typed number is used" ((Saved).config.device.total -eq 160)
+Type "Lights on the strip" "^a3{ENTER}"
+Check "a number that does not fit is refused" ((Saved).config.device.total -eq 160)
+Screen "refused"
+Click "Layout"
+Type "Top" "^a40{ENTER}"
+Check "the layout follows" ((Saved).config.layout.top -eq 40)
+Type "Lights around the screen" "{RIGHT}{RIGHT}%{DOWN}"
+Check "arrow keys pick and move a light" ((Saved).config.layout.overrides.PSObject.Properties.Name -eq "1")
+Screen "used"
+
 Start-Process $app "--quit" -Wait
 Check "quits when asked" ((Running).Count -eq 0)
 Start-Process $app "--hidden"

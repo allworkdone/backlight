@@ -1,4 +1,4 @@
-import { AboutSlint, Button, ComboBox, LineEdit, Palette, ScrollView, Slider, SpinBox, Switch } from "std-widgets.slint";
+import { AboutSlint, Button, ComboBox, LineEdit, Palette, ScrollView, Slider, Switch } from "std-widgets.slint";
 
 export enum Kind { header, note, warning, value, toggle, slider, number, choice, segments, buttons, colour }
 
@@ -188,6 +188,61 @@ component Colour inherits VerticalLayout {
     }
 }
 
+/// Text used when typing ends, not while it is typed: "150" is not 1, then 15.
+component CommitField inherits LineEdit {
+    in property <string> value;
+    callback committed(text: string);
+    function commit() {
+        if root.text != root.value {
+            root.committed(root.text);
+            root.text = root.value;
+        }
+    }
+    text: root.value;
+    horizontal-alignment: right;
+    changed value => { root.text = root.value; }
+    accepted => { root.commit(); }
+    changed has-focus => { if !self.has-focus { root.commit(); } }
+}
+
+component NumberField inherits HorizontalLayout {
+    in property <string> title;
+    in property <int> value;
+    in property <int> minimum;
+    in property <int> maximum;
+    in property <bool> enabled;
+    callback changed(value: int);
+    function set(v: int) {
+        if clamp(v, root.minimum, root.maximum) != root.value { root.changed(clamp(v, root.minimum, root.maximum)); }
+    }
+    spacing: 4px;
+    CommitField {
+        width: 76px;
+        value: root.value;
+        enabled: root.enabled;
+        input-type: number;
+        accessible-label: root.title;
+        committed(t) => { if t.is-float() { root.set(t.to-float()); } }
+        key-pressed(e) => {
+            if e.text == Key.UpArrow { root.set(root.value + 1); return accept; }
+            if e.text == Key.DownArrow { root.set(root.value - 1); return accept; }
+            reject
+        }
+    }
+    Button {
+        text: "−";
+        enabled: root.enabled && root.value > root.minimum;
+        accessible-label: root.title + ", one less";
+        clicked => { root.set(root.value - 1); }
+    }
+    Button {
+        text: "+";
+        enabled: root.enabled && root.value < root.maximum;
+        accessible-label: root.title + ", one more";
+        clicked => { root.set(root.value + 1); }
+    }
+}
+
 /// Buttons of which one is chosen.
 component Segments inherits HorizontalLayout {
     in property <[string]> options;
@@ -319,16 +374,13 @@ component Line inherits VerticalLayout {
             }
             if root.item.kind == Kind.number: VerticalLayout {
                 alignment: center;
-                property <int> outside: root.item.value;
-                changed outside => { number.value = self.outside; }
-                number := SpinBox {
-                    width: 140px;
+                NumberField {
+                    title: root.item.title;
                     minimum: root.item.minimum;
                     maximum: root.item.maximum;
                     value: root.item.value;
                     enabled: root.item.enabled;
-                    accessible-label: root.item.title;
-                    edited(v) => { Ui.changed(root.index, v); }
+                    changed(v) => { Ui.changed(root.index, v); }
                 }
             }
             if root.item.kind == Kind.choice: VerticalLayout {
@@ -453,28 +505,17 @@ component Diagram inherits Rectangle {
     }
 }
 
-/// A number used when typing ends, not while it is typed.
 component EdgeField inherits HorizontalLayout {
     in property <string> title;
     in property <int> edge;
     spacing: 6px;
-    property <string> outside: Ui.edges[root.edge];
-    changed outside => { field.text = root.outside; }
-    function commit() {
-        if field.text != root.outside {
-            Ui.place(root.edge, field.text);
-            field.text = root.outside;
-        }
-    }
     Label { text: root.title; }
-    field := LineEdit {
+    CommitField {
         width: 66px;
-        text: root.outside;
+        value: Ui.edges[root.edge];
         enabled: Ui.has-selection;
-        horizontal-alignment: right;
         accessible-label: root.title + ", percent";
-        accepted => { root.commit(); }
-        changed has-focus => { if !self.has-focus { root.commit(); } }
+        committed(t) => { Ui.place(root.edge, t); }
     }
     Label { text: "%"; opacity: 0.75; }
 }
@@ -587,7 +628,11 @@ component SideItem inherits Rectangle {
         }
     }
     HorizontalLayout { padding-left: 14px; Label { text: root.title; font-weight: root.chosen ? 600 : 400; } }
-    touch := TouchArea { clicked => { Ui.page = root.page; } }
+    touch := TouchArea {
+        // Pressing takes the focus, so a number still being typed is used before the page goes.
+        pointer-event(e) => { if e.kind == PointerEventKind.down { focus.focus(); } }
+        clicked => { Ui.page = root.page; }
+    }
 }
 
 export component Main inherits Window {

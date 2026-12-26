@@ -42,13 +42,13 @@ impl Recorder {
         let thread = std::thread::spawn(move || {
             while !s.stopped() {
                 let ended = match &recording {
-                    Recording::Picture(d, c) => capture::record(d, c, &engine, &s),
+                    Recording::Picture { display, fps, width } => capture::record(display, *fps, *width, &engine, &s),
                     Recording::Sound => sound::record(&engine, &s),
                 };
                 if ended.is_err() {
                     s.failed.store(true, Relaxed);
                     // Windows needs a moment after a display or sound device changes.
-                    std::thread::sleep(Duration::from_millis(300));
+                    std::thread::park_timeout(Duration::from_millis(300));
                 }
             }
         });
@@ -62,6 +62,7 @@ impl Drop for Recorder {
     fn drop(&mut self) {
         self.signals.stop.store(true, Relaxed);
         if let Some(t) = self.thread.take() {
+            t.thread().unpark();
             let _ = t.join();
         }
     }

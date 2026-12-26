@@ -2,7 +2,6 @@
 //! something changed, and the graphics card shrinks it before it is read.
 use super::Signals;
 use crate::platform::Display;
-use backlight_engine::config::Capture;
 use backlight_engine::engine::Engine;
 use backlight_engine::sample::Frame;
 use std::time::{Duration, Instant};
@@ -83,7 +82,7 @@ impl Shrinker {
 }
 
 /// Returns when told to stop, or when the recording has to start over.
-pub fn record(display: &Display, c: &Capture, engine: &Engine, signals: &Signals) -> Result<()> {
+pub fn record(display: &Display, fps: u32, width: u32, engine: &Engine, signals: &Signals) -> Result<()> {
     let (adapter, output) = find(&display.device)?;
     let (mut gpu, mut context) = (None, None);
     unsafe {
@@ -102,7 +101,7 @@ pub fn record(display: &Display, c: &Capture, engine: &Engine, signals: &Signals
     let (gpu, context) = (gpu.ok_or(E_FAIL)?, context.ok_or(E_FAIL)?);
     let source = unsafe { output.DuplicateOutput(&gpu)? };
     let rotation = unsafe { source.GetDesc() }.Rotation;
-    let pause = Duration::from_secs(1) / c.fps;
+    let pause = Duration::from_secs(1) / fps;
     let mut shrinker: Option<Shrinker> = None;
     let mut turned = vec![];
     let mut first = true;
@@ -124,7 +123,7 @@ pub fn record(display: &Display, c: &Capture, engine: &Engine, signals: &Signals
             let mut d = D3D11_TEXTURE2D_DESC::default();
             unsafe { picture.GetDesc(&mut d) };
             if shrinker.as_ref().is_none_or(|s| s.size != (d.Width, d.Height, d.Format)) {
-                shrinker = Some(Shrinker::new(&gpu, &d, c.width)?);
+                shrinker = Some(Shrinker::new(&gpu, &d, width)?);
             }
             let Some(s) = &shrinker else { return Err(E_FAIL.into()) };
             unsafe {
@@ -142,7 +141,8 @@ pub fn record(display: &Display, c: &Capture, engine: &Engine, signals: &Signals
             signals.works();
         }
         unsafe { source.ReleaseFrame()? };
-        std::thread::sleep(pause.saturating_sub(start.elapsed()));
+        // Ends early when told to stop.
+        std::thread::park_timeout(pause.saturating_sub(start.elapsed()));
     }
     Ok(())
 }
@@ -230,7 +230,7 @@ mod tests {
             let style = WS_POPUP | WS_VISIBLE;
             let window =
                 CreateWindowExW(WS_EX_TOPMOST, w!("STATIC"), None, style, 0, 0, w, h, None, None, None, None).unwrap();
-            let recorder = Recorder::start(Recording::Picture(display, Capture::default()), Arc::clone(&engine));
+            let recorder = Recorder::start(Recording::Picture { display, fps: 25, width: 320 }, Arc::clone(&engine));
             // Colours are 0x00BBGGRR.
             for (left, right, l, r) in
                 [(0x0000FF, 0xFF0000, [255, 0, 0], [0, 0, 255]), (0x00FF00, 0x0000FF, [0, 255, 0], [255, 0, 0])]

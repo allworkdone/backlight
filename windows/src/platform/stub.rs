@@ -44,7 +44,7 @@ pub fn open(_: &str) {}
 pub struct Recorder;
 impl Recorder {
     pub fn start(r: Recording, engine: Arc<Engine>) -> Self {
-        if let Recording::Picture(..) = r {
+        if let Recording::Picture { .. } = r {
             let (w, h) = (160, 90);
             let data: Vec<u8> = (0..w * h)
                 .flat_map(|i| [(255 - i % w) as u8, (i / w * 2) as u8, (i % w + 60) as u8, 255])
