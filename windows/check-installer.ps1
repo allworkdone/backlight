@@ -96,9 +96,25 @@ Screen "refused"
 Page "Layout"
 Keys "Top" "^a40{ENTER}"
 Check "the layout follows" ((Saved).config.layout.top -eq 40)
-Keys "Lights around the screen" "{RIGHT}{RIGHT}%{UP}"
-Check "arrow keys pick and move a light" ((Saved).config.layout.overrides.PSObject.Properties.Name -eq "1")
+Add-Type -Namespace Native -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);'
+function Mouse($x, $y, $flags) {
+    [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]$x), ([int]$y)
+    Start-Sleep -Milliseconds 100
+    if ($flags) { [Native.Mouse]::mouse_event($flags, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100 }
+}
+$light = (Named "Light 50" { param($e) $e.GetSupportedPatterns() -contains $invoke::Pattern }).Current.BoundingRectangle
+$x, $y = ($light.X + $light.Width / 2), ($light.Y + $light.Height / 2)
+Mouse $x $y 2
+foreach ($step in 1..6) { Mouse $x ($y + 10 * $step) }
+Mouse $x ($y + 60) 4
+$moved = @((Saved).config.layout.overrides.PSObject.Properties.Name)
+Check "the mouse drags one light" ($moved.Count -eq 1)
+[System.Windows.Forms.SendKeys]::SendWait("{RIGHT}%{DOWN}")
+Check "arrow keys pick and move the next" (@((Saved).config.layout.overrides.PSObject.Properties.Name).Count -eq 2)
 Screen "used"
+(Able "Undo" $invoke).Invoke()
+(Able "Undo" $invoke).Invoke()
+Check "undo takes both back" (-not (Saved).config.layout.overrides.PSObject.Properties.Name)
 Page "General"
 (Able "Start when I sign in" $toggle).Toggle()
 Start-Sleep 1

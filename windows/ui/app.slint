@@ -436,15 +436,19 @@ component Diagram inherits Rectangle {
         border-width: focus.has-focus ? 2px : 1px;
         border-color: focus.has-focus ? Palette.accent-background : Palette.border;
         clip: true;
-        for l in Ui.lights: Rectangle {
+        for l[i] in Ui.lights: Rectangle {
             x: l.x * screen.width;
             y: l.y * screen.height;
             width: l.width * screen.width;
             height: l.height * screen.height;
-            visible: !l.off;
-            background: l.color;
-            border-width: 1px;
+            // Hidden by colour only, so that lights that are off can still be found and turned on.
+            background: l.off ? transparent : l.color;
+            border-width: l.off ? 0px : 1px;
             border-color: #80808060;
+            accessible-role: button;
+            accessible-label: "Light " + (i + 1) + (l.off ? ", off" : "");
+            accessible-checked: l.selected;
+            accessible-action-default => { Ui.pick(i); }
         }
         // Drawn last, so they are never hidden by their neighbours.
         for l[i] in Ui.lights: Rectangle {
@@ -456,10 +460,6 @@ component Diagram inherits Rectangle {
             background: Palette.accent-background.with-alpha(0.7);
             border-width: 2px;
             border-color: white;
-            accessible-role: button;
-            accessible-label: "Light " + (i + 1) + (l.off ? ", off" : "");
-            accessible-checked: l.selected;
-            accessible-action-default => { Ui.pick(i); }
             Text { text: i + 1; color: white; font-size: 9px; visible: parent.width >= 14px; }
         }
         focus := FocusScope {
