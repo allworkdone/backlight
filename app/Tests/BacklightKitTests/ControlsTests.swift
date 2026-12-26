@@ -26,3 +26,22 @@ import Testing
     }
     check(Config())
 }
+
+@Test func hueAndSaturationMakeTheRightColour() {
+    #expect(RGB(hue: 0, saturation: 1) == RGB(255, 0, 0))
+    #expect(RGB(hue: 1, saturation: 1) == RGB(255, 0, 0))
+    #expect(RGB(hue: 1.0 / 3, saturation: 1) == RGB(0, 255, 0))
+    #expect(RGB(hue: 2.0 / 3, saturation: 1) == RGB(0, 0, 255))
+    #expect(RGB(hue: 0.4, saturation: 0) == RGB(255, 255, 255))
+    for c in [RGB(255, 180, 107), RGB(128, 0, 255), RGB(0, 120, 255), RGB(255, 0, 40)] {
+        let (h, s) = c.hueAndSaturation
+        #expect(RGB(hue: h, saturation: s) == c)
+    }
+}
+
+/// ColorPicker opens a separate window that does not reliably appear from the menu bar panel.
+@Test func panelPicksColoursInPlace() throws {
+    let panel = URL(filePath: #filePath).deletingLastPathComponent()
+        .appending(path: "../../Sources/Backlight/MenuPanel.swift")
+    #expect(try !String(contentsOf: panel, encoding: .utf8).contains("ColorPicker("))
+}

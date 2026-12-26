@@ -47,7 +47,7 @@ struct MenuPanel: View {
             .labelsHidden()
 
             if model.settings.source == .color {
-                ColorPicker("Colour", selection: model.colorBinding(\.fixedColor), supportsOpacity: false)
+                ColourControl(color: model.binding(\.fixedColor))
             }
             if model.settings.source == .effect {
                 EffectControls()
@@ -135,16 +135,13 @@ private struct EffectControls: View {
                 .accessibilityValue("\(effect.speed.formatted(.number.precision(.fractionLength(1)))) times")
         }
         if let color = effect.kind.defaultColor {
-            HStack {
-                ColorPicker("Colour", selection: Binding {
-                    Color(effect.color ?? color)
-                } set: { c in
-                    model.update { $0.config.effect.color = RGB(c) }
-                }, supportsOpacity: false)
-                Spacer()
-                if effect.color != nil {
-                    Button("Reset") { model.update { $0.config.effect.color = nil } }
-                }
+            ColourControl(color: Binding {
+                effect.color ?? color
+            } set: { c in
+                model.update { $0.config.effect.color = c }
+            })
+            if effect.color != nil {
+                Button("Reset Colour") { model.update { $0.config.effect.color = nil } }
             }
         }
         if effect.kind.group == .flashing { FlashingWarning(what: "effect") }
@@ -180,11 +177,11 @@ private struct MusicControls: View {
             model.update { $0.config.music.color = on ? RGB(0, 120, 255) : nil }
         })
         if let color = music.color {
-            ColorPicker("Colour", selection: Binding {
-                Color(color)
+            ColourControl(color: Binding {
+                color
             } set: { c in
-                model.update { $0.config.music.color = RGB(c) }
-            }, supportsOpacity: false)
+                model.update { $0.config.music.color = c }
+            })
         }
         Text("Follows the sound playing on this Mac. The lights go dark when it is quiet.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
