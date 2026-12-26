@@ -38,8 +38,26 @@ fn span(min: f32, max: f32, start: usize, len: usize) -> std::ops::Range<usize> 
     start + a..start + b
 }
 
-pub fn sample(f: &Frame, area: Area, leds: &[Option<Rect>], mapping: Mapping, out: &mut Vec<Rgb>) {
+/// `area` is the picture without its black bars. With `fixed`, the picture with them, lights
+/// stay in place along their own edge and only move away from the bars.
+pub fn sample(
+    f: &Frame,
+    area: Area,
+    fixed: Option<Area>,
+    leds: &[Option<Rect>],
+    mapping: Mapping,
+    out: &mut Vec<Rgb>,
+) {
     let region = |r: &Rect| {
+        let mut area = area;
+        if let Some(all) = fixed {
+            let (x, y) = (r.hmin.min(1.0 - r.hmax), r.vmin.min(1.0 - r.vmax));
+            if y + 1e-6 < x {
+                (area.x, area.w) = (all.x, all.w);
+            } else if x + 1e-6 < y {
+                (area.y, area.h) = (all.y, all.h);
+            }
+        }
         let (xs, ys) = (span(r.hmin, r.hmax, area.x, area.w), span(r.vmin, r.vmax, area.y, area.h));
         average(f, xs, ys, mapping)
     };
@@ -110,7 +128,7 @@ pub(crate) mod tests {
         let (data, stride) = picture(w, h, at);
         let mut out = vec![];
         let f = Frame { data: &data, width: w, height: h, stride };
-        sample(&f, Area { x: 0, y: 0, w, h }, leds, m, &mut out);
+        sample(&f, Area { x: 0, y: 0, w, h }, None, leds, m, &mut out);
         out
     }
     const FULL: Rect = Rect { hmin: 0.0, hmax: 1.0, vmin: 0.0, vmax: 1.0 };
@@ -142,5 +160,24 @@ pub(crate) mod tests {
         for m in [Mapping::Mean, Mapping::Squared, Mapping::Dominant, Mapping::Screen] {
             assert_eq!(run(1, 1, &[Some(FULL)], m, |_, _| [9, 8, 7])[0], [9, 8, 7]);
         }
+    }
+
+    #[test]
+    fn lights_can_stay_in_place_beside_bars() {
+        // Left half red, right half blue, with bars on the left and right.
+        let (data, stride) = picture(100, 60, |x, _| match x {
+            0..30 | 70..100 => [0; 3],
+            30..50 => [255, 0, 0],
+            _ => [0, 0, 255],
+        });
+        let f = Frame { data: &data, width: 100, height: 60, stride };
+        let (all, inside) = (Area { x: 0, y: 0, w: 100, h: 60 }, Area { x: 30, y: 0, w: 40, h: 60 });
+        let top = Some(Rect { hmin: 0.1, hmax: 0.2, vmin: 0.0, vmax: 0.1 });
+        let left = Some(Rect { hmin: 0.0, hmax: 0.1, vmin: 0.4, vmax: 0.5 });
+        let mut out = vec![];
+        sample(&f, inside, None, &[top, left], Mapping::Mean, &mut out);
+        assert_eq!(out, [[255, 0, 0]; 2]);
+        sample(&f, inside, Some(all), &[top, left], Mapping::Mean, &mut out);
+        assert_eq!(out, [[0; 3], [255, 0, 0]]);
     }
 }

@@ -41,6 +41,7 @@ struct CapturePane: View {
                     NumberField("Updates before bars are skipped", value: model.binding(\.config.bars.holdFrames), in: 1...1000)
                     NumberField("Odd updates to ignore", value: model.binding(\.config.bars.maxInconsistent), in: 0...100)
                     NumberField("Extra pixels to skip", value: model.binding(\.config.bars.blur), in: 0...20)
+                    Toggle("Keep lights in place along their edge", isOn: model.binding(\.config.bars.keepAxis))
                 }
                 .disabled(!model.settings.config.bars.enabled)
             } header: {

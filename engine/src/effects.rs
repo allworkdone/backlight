@@ -264,6 +264,31 @@ impl Player {
                 hsv((v / 4.0 + t * 25.0) / 255.0, 1.0, 1.0)
             }),
 
+            Juggler => {
+                // Eight dots swing around the screen, each leaving a tail that fades within a second.
+                const TAIL: usize = 30;
+                let dots: Vec<(f64, f64, Rgb)> = (0..8 * TAIL)
+                    .map(|k| {
+                        let (i, back) = ((k / TAIL) as f64, (k % TAIL) as f64 / 30.0);
+                        let turn = (t - back).max(0.0) / 60.0 * TAU;
+                        let x = ((turn * (i + 5.0) + i * 1.3).sin() + 1.0) / 2.0;
+                        let y = ((turn * (i + 3.0) + i * 0.9 + TAU / 2.0).sin() + 1.0) / 2.0;
+                        (x, y, scale(hsv(i * 32.0 / 255.0, 200.0 / 255.0, 1.0), 0.9f64.powf(back * 60.0)))
+                    })
+                    .collect();
+                each(&|p| {
+                    let mut c = BLACK;
+                    for &(x, y, dot) in &dots {
+                        let near = 1.0 - ((p.x - x) * 16.0 / 9.0).hypot(p.y - y) / 0.15;
+                        if near > 0.0 {
+                            let d = scale(dot, near.sqrt());
+                            (0..3).for_each(|i| c[i] = c[i].max(d[i]));
+                        }
+                    }
+                    c
+                })
+            }
+
             // Moods
             BlueBlobs => self.blobs(n, [0, 0, 255], 60.0, None),
             GreenBlobs => self.blobs(n, [0, 255, 0], 60.0, None),
@@ -614,7 +639,10 @@ fn local_time() -> (f64, f64, f64) {
     let tm = unsafe {
         let now = libc::time(std::ptr::null_mut());
         let mut tm: libc::tm = std::mem::zeroed();
+        #[cfg(unix)]
         libc::localtime_r(&now, &mut tm);
+        #[cfg(windows)]
+        libc::localtime_s(&mut tm, &now);
         tm
     };
     (tm.tm_hour as f64, tm.tm_min as f64, tm.tm_sec as f64)

@@ -32,7 +32,7 @@ fn main() {
     let area = Area { x: 0, y: 0, w: W, h: H };
     let mut out = vec![];
     for m in [Mapping::Mean, Mapping::Squared, Mapping::Dominant] {
-        each(&format!("average a picture, {m:?}"), 2000, |_| sample(&frame(black_box(&a)), area, &leds, m, &mut out));
+        each(&format!("average a picture, {m:?}"), 2000, |_| sample(&frame(black_box(&a)), area, None, &leds, m, &mut out));
     }
     let sound: Vec<f32> = (0..960).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
     let mut l = Listener::new(&Music::default());

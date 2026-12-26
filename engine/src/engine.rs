@@ -8,8 +8,13 @@ use crate::layout::resolve;
 use crate::music::{Listener, WINDOW};
 use crate::sample::{Area, Frame, sample};
 use crate::smooth::Smoother;
-use serialport::{ClearBuffer, SerialPort, TTYPort};
+use serialport::{ClearBuffer, SerialPort};
+#[cfg(windows)]
+use serialport::COMPort as Port;
+#[cfg(unix)]
+use serialport::TTYPort as Port;
 use std::io::{ErrorKind, Write};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -199,7 +204,7 @@ struct Worker {
     config_version: u64,
     port_version: u64,
     path: Option<String>,
-    port: Option<TTYPort>,
+    port: Option<Port>,
     retry_at: Instant,
     /// Why the port is not open, kept while waiting to try again.
     failure: Status,
@@ -392,7 +397,7 @@ impl Worker {
         self.moving = mode == Mode::Effect || !self.smoother.settled(now);
     }
 
-    fn adjust(&self, leds: &mut [Rgb]) {
+    fn adjust(&mut self, leds: &mut [Rgb]) {
         self.adjuster.apply(leds);
         for (t, l) in leds.iter_mut().zip(&self.layout) {
             if l.is_none() {
@@ -417,11 +422,14 @@ impl Worker {
         }
         if self.fresh || known != Some(area) {
             let mut seen = std::mem::take(&mut self.seen);
-            sample(&f, area, &self.layout, self.config.color.mapping, &mut seen);
-            self.adjust(&mut seen);
+            let fixed = self.config.bars.keep_axis.then_some(whole);
+            sample(&f, area, fixed, &self.layout, self.config.color.mapping, &mut seen);
             self.seen = seen;
             self.area = Some((whole, area));
             self.fresh = false;
+            let mut seen = std::mem::take(&mut self.seen);
+            self.adjust(&mut seen);
+            self.seen = seen;
         }
     }
 
@@ -450,6 +458,8 @@ impl Worker {
             match open {
                 Ok(p) => {
                     // A controller that stops reading must never block this thread.
+                    // On Windows the port's own timeout sees to that.
+                    #[cfg(unix)]
                     unsafe { libc::fcntl(p.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
                     self.port = Some(p);
                     self.unsent = true;
@@ -457,8 +467,7 @@ impl Worker {
                 }
                 Err(e) => {
                     self.retry_at = Instant::now() + RETRY;
-                    let busy = e.description.to_lowercase().contains("busy");
-                    self.failure = if busy { Status::Busy } else { Status::Error };
+                    self.failure = if is_busy(path, &e.description) { Status::Busy } else { Status::Error };
                     return self.failure;
                 }
             }
@@ -523,6 +532,19 @@ impl Worker {
         }
         self.abandon();
     }
+}
+
+#[cfg(unix)]
+fn is_busy(_path: &str, reason: &str) -> bool {
+    reason.to_lowercase().contains("busy")
+}
+
+/// Windows words the reason in the user's language, so ask again for the number.
+#[cfg(windows)]
+fn is_busy(path: &str, _reason: &str) -> bool {
+    const ACCESS_DENIED: i32 = 5;
+    let open = std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\{path}"));
+    open.is_err_and(|e| e.raw_os_error() == Some(ACCESS_DENIED))
 }
 
 /// Ten bits per byte. Speed 0 is a simulated port.

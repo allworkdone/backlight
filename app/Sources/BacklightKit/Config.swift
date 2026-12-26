@@ -84,6 +84,9 @@ public struct Config: Codable, Equatable, Sendable {
         public var white = RGB(255, 255, 255)
         public var backlightThreshold = 0
         public var backlightColored = false
+        public var temperature = 6600
+        public var turnOn = 0
+        public var turnOff = 0
         public init() {}
     }
     public enum SmoothKind: String, Codable, CaseIterable, Sendable { case linear, decay }
@@ -104,6 +107,7 @@ public struct Config: Codable, Equatable, Sendable {
         public var holdFrames = 50
         public var maxInconsistent = 10
         public var blur = 1
+        public var keepAxis = false
         public init() {}
     }
     public struct Crop: Codable, Equatable, Sendable {

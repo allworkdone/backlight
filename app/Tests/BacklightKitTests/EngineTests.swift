@@ -55,7 +55,7 @@ import Testing
         c.effect.kind = kind
         #expect(throws: Never.self, "\(kind)") { try Engine.check(c) }
     }
-    #expect(EffectKind.allCases.count == 41)
+    #expect(EffectKind.allCases.count == 42)
 }
 
 @Test func soundLightsTheStrip() async throws {

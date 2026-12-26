@@ -24,14 +24,18 @@ struct ColourPane: View {
                 ValueSlider("Brightness", value: model.binding(\.config.color.brightness), in: 0...100) { "\($0)%" }
                 ValueSlider("Dim white and mixed colours", value: model.binding(\.config.color.compensation), in: 0...100) { "\($0)%" }
                 ValueSlider("Minimum glow", value: model.binding(\.config.color.backlightThreshold), in: 0...100) { "\($0)%" }
+                ValueSlider("Dark lights come on at", value: model.binding(\.config.color.turnOn), in: 0...64) { $0 == 0 ? "Off" : "\($0)" }
+                ValueSlider("And go out below", value: model.binding(\.config.color.turnOff), in: 0...64) { "\($0)" }
+                    .disabled(model.settings.config.color.turnOn == 0)
                 Toggle("Keep the colour in the glow", isOn: model.binding(\.config.color.backlightColored))
                     .disabled(model.settings.config.color.backlightThreshold == 0)
             } header: {
                 Text("Brightness")
             } footer: {
-                Text("White uses all three colours at once, so it looks brighter and draws more power unless it is dimmed.")
+                Text("White uses all three colours at once, so it looks brighter and draws more power unless it is dimmed. If lights flicker in dark scenes, raise the level they come on at.")
             }
-            Section("Gamma") {
+            Section("Gamma and white") {
+                ValueSlider("White", value: model.binding(\.config.color.temperature), in: 2000...12_000, step: 100) { "\($0) K" }
                 ForEach(0..<3, id: \.self) { i in
                     ValueSlider(["Red", "Green", "Blue"][i], value: model.binding(\.config.color.gamma[i]), in: 0.5...4, step: 0.05) {
                         $0.formatted(.number.precision(.fractionLength(2)))

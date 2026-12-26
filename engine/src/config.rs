@@ -133,6 +133,11 @@ pub struct Color {
     pub white: Rgb,
     pub backlight_threshold: u8,
     pub backlight_colored: bool,
+    /// Of white, in kelvin. 6600 leaves colours as they are.
+    pub temperature: u32,
+    /// A dark light comes on at this level, and goes out below `turn_off`. Keeps it from flickering.
+    pub turn_on: u8,
+    pub turn_off: u8,
 }
 impl Default for Color {
     fn default() -> Self {
@@ -152,6 +157,9 @@ impl Default for Color {
             white: [255, 255, 255],
             backlight_threshold: 0,
             backlight_colored: false,
+            temperature: 6600,
+            turn_on: 0,
+            turn_off: 0,
         }
     }
 }
@@ -197,6 +205,8 @@ pub struct Bars {
     pub hold_frames: u32,
     pub max_inconsistent: u32,
     pub blur: u32,
+    /// Leaves lights where they are along their own edge.
+    pub keep_axis: bool,
 }
 impl Default for Bars {
     fn default() -> Self {
@@ -207,6 +217,7 @@ impl Default for Bars {
             hold_frames: 50,
             max_inconsistent: 10,
             blur: 1,
+            keep_axis: false,
         }
     }
 }
@@ -248,7 +259,7 @@ effects! {
     SeaWaves, Plasma, WarmBlobs, ColdBlobs, FullColorBlobs, BlueBlobs,
     GreenBlobs, RedBlobs, Candle, Fire, Lights, Random,
     Breath, CinemaBrighten, CinemaDim, KnightRider, Snake, Trails,
-    TrailsColor, Matrix, Traces, Sparks, Collision, PacMan,
+    TrailsColor, Matrix, Traces, Sparks, Collision, PacMan, Juggler,
     XMas, PoliceSolid, PoliceSingle, StrobeRed, StrobeWhite, NotifyBlue,
     LightClock, Flags, Shutdown, LedTest, LedTestSequence,
 }
@@ -335,7 +346,7 @@ impl Config {
         Ok(c)
     }
 
-    fn validate(&self) -> Result<(), ConfigError> {
+    pub fn validate(&self) -> Result<(), ConfigError> {
         let d = &self.device;
         check((1..=2000).contains(&d.total), "total")?;
         check(d.speed == 0 || (9600..=4_000_000).contains(&d.speed), "speed")?;
@@ -346,6 +357,7 @@ impl Config {
         check(c.brightness <= 100 && c.compensation <= 100 && c.backlight_threshold <= 100, "brightness")?;
         check(c.gamma.iter().all(|g| (0.1..=5.0).contains(g)), "gamma")?;
         check([c.saturation_gain, c.brightness_gain].iter().all(|g| (0.0..=10.0).contains(g)), "gain")?;
+        check((1000..=40_000).contains(&c.temperature), "temperature")?;
         let s = &self.smoothing;
         check((1..=5000).contains(&s.time_ms) && (1..=200).contains(&s.hz), "smoothing")?;
         check((1.0..=20.0).contains(&s.decay) && s.delay_ms <= 2048, "smoothing")?;
@@ -381,6 +393,7 @@ mod tests {
             r#"{"layout":{"top":0,"bottom":0,"left":0,"right":0}}"#,
             r#"{"color":{"gamma":[0,2,2]}}"#,
             r#"{"color":{"gamma":[2,2]}}"#,
+            r#"{"color":{"temperature":500}}"#,
             r#"{"effect":{"speed":0}}"#,
             r#"{"effect":{"kind":"disco"}}"#,
             r#"{"music":{"sensitivity":0}}"#,

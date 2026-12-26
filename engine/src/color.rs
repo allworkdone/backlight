@@ -8,6 +8,9 @@ pub struct Adjuster {
     backlight: f64,
     /// Brightness of single, mixed and white colours.
     level: [u32; 3],
+    warmth: Rgb,
+    /// Lights that are on, for the flicker guard.
+    lit: Vec<bool>,
 }
 
 impl Adjuster {
@@ -24,11 +27,23 @@ impl Adjuster {
             [1.0, comp + 1.0, comp * 2.0 + 1.0].map(|f| (255.0 / (base * f)).min(255.0).ceil() as u32)
         };
         let backlight = 765.0 * ((2f64.powf(c.backlight_threshold as f64 / 100.0 * 2.0) - 1.0) / 3.0);
-        Self { cfg: c.clone(), gamma, backlight, level }
+        Self { cfg: c.clone(), gamma, backlight, level, warmth: warmth(c.temperature), lit: vec![] }
     }
 
-    pub fn apply(&self, leds: &mut [Rgb]) {
+    pub fn apply(&mut self, leds: &mut [Rgb]) {
         leds.iter_mut().for_each(|c| *c = self.one(*c));
+        if self.cfg.turn_on > 0 {
+            self.lit.resize(leds.len(), false);
+            let (on, off) = (self.cfg.turn_on, self.cfg.turn_off.min(self.cfg.turn_on));
+            for (c, lit) in leds.iter_mut().zip(&mut self.lit) {
+                let [r, g, b] = c.map(|v| v as u32);
+                let seen = (54 * r + 183 * g + 19 * b + 128) >> 8;
+                *lit = seen >= if *lit { off } else { on } as u32;
+                if !*lit {
+                    *c = [0; 3];
+                }
+            }
+        }
     }
 
     fn one(&self, mut c: Rgb) -> Rgb {
@@ -64,7 +79,7 @@ impl Adjuster {
                 out[ch] += (level * weight * target[ch] as u32 / 65025).min(255);
             }
         }
-        out.map(|v| v.min(255) as u8)
+        std::array::from_fn(|i| (out[i].min(255) * self.warmth[i] as u32 / 255) as u8)
     }
 
     /// Keeps dark lights at the minimum backlight level.
@@ -80,6 +95,21 @@ impl Adjuster {
         let scale = (self.backlight / sum.max(3) as f64) as u32;
         c.map(|v| (v as u32 * scale).min(255) as u8)
     }
+}
+
+/// The colour of white light at a temperature, by Tanner Helland's approximation.
+fn warmth(kelvin: u32) -> Rgb {
+    let t = (kelvin / 100) as f64;
+    let warm = t <= 66.0;
+    let red = if warm { 255.0 } else { 329.698727446 * (t - 60.0).powf(-0.1332047592) };
+    let green =
+        if warm { 99.4708025861 * t.ln() - 161.1195681661 } else { 288.1221695283 * (t - 60.0).powf(-0.0755148492) };
+    let blue = match t {
+        _ if t >= 66.0 => 255.0,
+        _ if t <= 19.0 => 0.0,
+        _ => 138.5177312231 * (t - 10.0).ln() - 305.0447927307,
+    };
+    [red, green, blue].map(|v| v.clamp(0.0, 255.0) as u8)
 }
 
 #[cfg(test)]
@@ -110,6 +140,27 @@ mod tests {
         assert_eq!(one(Color { brightness: 50, ..d() }, [255, 0, 0]), [85, 0, 0]);
         assert_eq!(one(Color { brightness: 0, ..d() }, [255; 3]), [0; 3]);
         assert_eq!(one(Color { red: [255, 40, 0], ..d() }, [255, 0, 0]), [255, 40, 0]);
+    }
+
+    #[test]
+    fn temperature() {
+        assert_eq!(warmth(6600), [255; 3]);
+        let [r, g, b] = one(Color { temperature: 3000, compensation: 0, ..d() }, [255; 3]);
+        assert!(r == 255 && r > g && g > b, "{r} {g} {b}");
+        let [r, _, b] = one(Color { temperature: 10_000, compensation: 0, ..d() }, [255; 3]);
+        assert!(b == 255 && r < b);
+    }
+
+    #[test]
+    fn flicker_guard() {
+        let plain = Color { gamma: [1.0; 3], compensation: 0, turn_on: 20, turn_off: 10, ..d() };
+        let mut a = Adjuster::new(&plain);
+        let mut see = |v: u8| {
+            let mut l = [[v; 3]];
+            a.apply(&mut l);
+            l[0] != [0; 3]
+        };
+        assert_eq!([15, 25, 15, 5, 15].map(&mut see), [false, true, true, false, false]);
     }
 
     #[test]

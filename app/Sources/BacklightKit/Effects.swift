@@ -3,7 +3,7 @@ public enum EffectKind: String, Codable, CaseIterable, Sendable {
     case rainbowSwirl, rainbowSwirlFast, rainbowMood, doubleSwirl, atomicSwirl, waves, seaWaves, plasma
     case warmBlobs, coldBlobs, fullColorBlobs, blueBlobs, greenBlobs, redBlobs, candle, fire, lights, random
     case breath, cinemaBrighten, cinemaDim
-    case knightRider, snake, trails, trailsColor, matrix, traces, sparks, collision, pacMan, xMas
+    case knightRider, snake, trails, trailsColor, matrix, traces, sparks, collision, pacMan, juggler, xMas
     case policeSolid, policeSingle, strobeRed, strobeWhite, notifyBlue
     case lightClock, flags, shutdown, ledTest, ledTestSequence
 
@@ -20,7 +20,7 @@ public enum EffectKind: String, Codable, CaseIterable, Sendable {
         case .rainbowSwirl, .rainbowSwirlFast, .rainbowMood, .doubleSwirl, .atomicSwirl, .waves, .seaWaves, .plasma: .rainbow
         case .warmBlobs, .coldBlobs, .fullColorBlobs, .blueBlobs, .greenBlobs, .redBlobs, .candle, .fire, .lights,
             .random, .breath, .cinemaBrighten, .cinemaDim: .mood
-        case .knightRider, .snake, .trails, .trailsColor, .matrix, .traces, .sparks, .collision, .pacMan, .xMas: .moving
+        case .knightRider, .snake, .trails, .trailsColor, .matrix, .traces, .sparks, .collision, .pacMan, .juggler, .xMas: .moving
         case .policeSolid, .policeSingle, .strobeRed, .strobeWhite, .notifyBlue: .flashing
         case .lightClock, .flags, .shutdown, .ledTest, .ledTestSequence: .other
         }
@@ -58,6 +58,7 @@ public enum EffectKind: String, Codable, CaseIterable, Sendable {
         case .sparks: "Sparks"
         case .collision: "Collision"
         case .pacMan: "Pac-Man"
+        case .juggler: "Juggler"
         case .xMas: "X-Mas"
         case .policeSolid: "Police Lights Solid"
         case .policeSingle: "Police Lights Single"

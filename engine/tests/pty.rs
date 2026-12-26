@@ -1,4 +1,5 @@
 //! Drives the engine against a pseudo-terminal in place of the controller.
+#![cfg(unix)]
 use backlight_engine::{config::Config, engine::*, sample::Frame};
 use std::ffi::CStr;
 use std::time::{Duration, Instant};
